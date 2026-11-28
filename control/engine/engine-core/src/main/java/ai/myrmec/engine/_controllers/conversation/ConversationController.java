@@ -28,14 +28,11 @@ import ai.myrmec.engine._system.security.CurrentUser;
 import ai.myrmec.engine.conversation.AgentAvailabilityResponse;
 import ai.myrmec.engine.conversation.ApprovalDecisionDispatcher;
 import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationEventService;
-import ai.myrmec.engine.conversation.ConversationMessage;
 import ai.myrmec.engine.conversation.ConversationService;
 import ai.myrmec.engine.conversation.ConversationSummaryService;
 import ai.myrmec.engine.conversation.dispatch.ConversationTurnDispatcher;
 import ai.myrmec.engine.conversation.dto.ApprovalDecisionRequest;
 import ai.myrmec.engine.conversation.dto.ConversationBudgetResponse;
-import ai.myrmec.engine.conversation.dto.ConversationContextResponse;
 import ai.myrmec.engine.conversation.dto.ConversationEventResponse;
 import ai.myrmec.engine.conversation.dto.ConversationMessageResponse;
 import ai.myrmec.engine.conversation.dto.ConversationResponse;
@@ -46,6 +43,10 @@ import ai.myrmec.engine.conversation.dto.PinMessageRequest;
 import ai.myrmec.engine.conversation.dto.PostUserMessageRequest;
 import ai.myrmec.engine.conversation.dto.UpdateConversationRequest;
 import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
+import ai.myrmec.engine.harness.runtime.context.HarnessRunContextResponse;
+import ai.myrmec.engine.harness.runtime.context.HarnessRunContextService;
+import ai.myrmec.engine.harness.runtime.events.ConversationEventService;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -82,7 +83,8 @@ public class ConversationController {
      * conversation.state SSE push (the service must not hold the broker). */
     private final ConversationStreamBroker streamBroker;
     private final ObjectMapper objectMapper;
-
+    private final HarnessRunContextService harnessRunContextService;
+    
     @PostMapping
     @Operation(summary = "Create a new conversation from an assistant")
     @PreAuthorize("@assistantAccess.canView(#request.assistantId, authentication)")
@@ -128,8 +130,8 @@ public class ConversationController {
     @GetMapping("/{id}/context")
     @Operation(summary = "The conversation's per-turn context-window read-model")
     @PreAuthorize("@conversationAccess.canView(#id, authentication)")
-    public ResponseEntity<ConversationContextResponse> context(@PathVariable UUID id) {
-        return ResponseEntity.ok(conversationService.context(id));
+    public ResponseEntity<HarnessRunContextResponse> context(@PathVariable UUID id) {
+        return ResponseEntity.ok(harnessRunContextService.context(id));
     }
 
     @GetMapping

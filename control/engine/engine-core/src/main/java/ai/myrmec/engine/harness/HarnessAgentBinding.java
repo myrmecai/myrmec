@@ -32,6 +32,9 @@ public class HarnessAgentBinding {
     @Column(name = "agent_profile_id", nullable = false)
     private UUID agentProfileId;
 
+    @Column(name = "agent_profile_version_id", nullable = true)
+    private UUID agentProfileVersionId;
+    
     @Enumerated(EnumType.STRING)
     @Column(name = "role_type", nullable = false, length = 40)
     private AgentRoleType roleType;

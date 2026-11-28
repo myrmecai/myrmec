@@ -2,25 +2,26 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference.execution;
 
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
 import ai.myrmec.engine._protocol.payload.ExecutionPolicyUpdatePayload;
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionRepository;
-import ai.myrmec.engine.quota.BasicQuotaPolicyEngine;
+import ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.spi.quota.QuotaDecision;
 import ai.myrmec.engine.spi.quota.QuotaPolicyEngine;
 import ai.myrmec.engine.spi.quota.QuotaResourceType;
 import ai.myrmec.engine.spi.quota.QuotaScope;
+import ai.myrmec.engine.workflow.ConversationEventIngestionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * §8.7 execution.policy.update producer (A4).
@@ -55,7 +56,7 @@ public class SessionPolicyService {
 
     private final ExecutionCommandSender executionCommandSender;
     private final SessionExecutionRepository executionRepository;
-    private final ai.myrmec.engine.inference.SessionRepository sessionRepository;
+    private final ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository;
     private final QuotaPolicyEngine quotaPolicyEngine;
 
     /** Toggle: off makes the producer a no-op (pre-A4 behaviour). */

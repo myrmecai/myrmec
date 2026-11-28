@@ -2,9 +2,9 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.knowledge;
 
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionContextAssembler;
-import ai.myrmec.engine.inference.SessionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionContextAssembler;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.security.injection.UntrustedContentWrapper;
 import ai.myrmec.engine.spi.retrieval.RetrievalException;
 import ai.myrmec.engine.spi.retrieval.RetrievalProvider;

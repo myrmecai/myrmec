@@ -1,6 +1,9 @@
 package ai.myrmec.engine.conversation;
 
 import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

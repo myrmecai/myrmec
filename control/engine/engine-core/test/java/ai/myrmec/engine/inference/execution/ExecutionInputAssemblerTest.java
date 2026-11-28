@@ -374,9 +374,8 @@ class ExecutionInputAssemblerTest {
 
         when(sessionContextAssembler.assemble(any(), any(), any(), any()))
                 .thenReturn(new ai.myrmec.engine._protocol.payload.SessionOpenPayload(
-                        null, "CONVERSATION", teamId, null, null, null,
-                        List.of(), List.of(), false, null, null, null, null, List.of(), null,
-                        null, null, null));
+                        "CONVERSATION", teamId, null, null, null,
+                        null, null, null, null, null, List.of()));
     }
 
     private void assemble() {

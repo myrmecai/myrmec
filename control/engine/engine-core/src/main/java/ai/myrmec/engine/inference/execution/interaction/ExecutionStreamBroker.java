@@ -65,7 +65,7 @@ public class ExecutionStreamBroker {
 
     private final ExecutionViewService viewService;
     private final ExecutionEventRepository eventRepository;
-    private final ai.myrmec.engine.inference.execution.SessionExecutionRepository
+    private final ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository
             executionRepository;
     private final NodeTransport nodeTransport;
     private final ObjectMapper objectMapper;
@@ -79,7 +79,7 @@ public class ExecutionStreamBroker {
     public ExecutionStreamBroker(
             @org.springframework.context.annotation.Lazy ExecutionViewService viewService,
             ExecutionEventRepository eventRepository,
-            ai.myrmec.engine.inference.execution.SessionExecutionRepository
+            ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository
                     executionRepository,
             NodeTransport nodeTransport,
             ObjectMapper objectMapper,
@@ -355,7 +355,7 @@ public class ExecutionStreamBroker {
      * The execution row for the gap-time fresh snapshot (nullable when the
      * row vanished mid-replay — the gap frame still carries the watermark).
      */
-    private ai.myrmec.engine.inference.execution.SessionExecution executionExecution(
+    private ai.myrmec.engine.harness.runtime.execution.SessionExecution executionExecution(
             UUID executionId) {
         return executionRepository.findById(executionId).orElse(null);
     }
@@ -484,7 +484,7 @@ public class ExecutionStreamBroker {
         if (handle.dropped || !handle.isOpen()) {
             return;
         }
-        ai.myrmec.engine.inference.execution.SessionExecution execution =
+        ai.myrmec.engine.harness.runtime.execution.SessionExecution execution =
                 executionRepository.findById(executionId).orElse(null);
         if (execution == null || !isTerminalExecution(execution)) {
             return;
@@ -506,7 +506,7 @@ public class ExecutionStreamBroker {
 
     /** §4 terminal = terminalMessageId recorded or a closed-lifecycle state. */
     private static boolean isTerminalExecution(
-            ai.myrmec.engine.inference.execution.SessionExecution execution) {
+            ai.myrmec.engine.harness.runtime.execution.SessionExecution execution) {
         return execution.getTerminalMessageId() != null
                 || switch (execution.getState()) {
             case COMPLETED, FAILED, PAUSED, CANCELLED, REJECTED -> true;

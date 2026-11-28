@@ -4,8 +4,8 @@ package ai.myrmec.engine.inference.security;
 
 import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.spi.crypto.EncryptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

@@ -1,10 +1,10 @@
 package ai.myrmec.engine.conversation.dto;
 
-import ai.myrmec.engine.conversation.ConversationEvent;
-
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+
+import ai.myrmec.engine.harness.runtime.events.ConversationEvent;
 
 /**
  * Read model for one row of the append-only conversation lifecycle log

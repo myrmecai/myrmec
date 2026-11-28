@@ -37,7 +37,7 @@ public class OrchestrationEventIngestionService {
     private final TaskAttemptRepository attemptRepository;
     private final SessionPolicyService sessionPolicyService;
     /** The execution row the dispatch attempt is served by (dispatch == attempt UUID). */
-    private final ai.myrmec.engine.inference.execution.SessionExecutionRepository sessionExecutionRepository;
+    private final ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository sessionExecutionRepository;
 
     /**
      * Ingest one orchestration event frame.

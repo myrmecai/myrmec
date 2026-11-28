@@ -3,10 +3,10 @@
 package ai.myrmec.engine.workflow;
 
 import ai.myrmec.engine._system.exception.ResourceNotFoundException;
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionRepository;
-import ai.myrmec.engine.inference.execution.SessionExecution;
-import ai.myrmec.engine.inference.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.workflow.dto.WorkflowRequestExecutionResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

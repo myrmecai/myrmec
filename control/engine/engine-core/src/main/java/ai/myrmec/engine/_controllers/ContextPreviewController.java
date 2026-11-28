@@ -10,9 +10,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import ai.myrmec.engine.context.AssembledContext;
-import ai.myrmec.engine.context.ContextBuilder;
-import ai.myrmec.engine.context.ContextSnapshot;
+import ai.myrmec.engine.harness.runtime.context.AssembledContext;
+import ai.myrmec.engine.harness.runtime.context.ContextBuilder;
+import ai.myrmec.engine.harness.runtime.context.ContextSnapshot;
 
 import java.util.LinkedHashMap;
 import java.util.List;

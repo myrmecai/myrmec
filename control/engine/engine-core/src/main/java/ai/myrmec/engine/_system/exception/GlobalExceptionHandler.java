@@ -123,7 +123,13 @@ public class GlobalExceptionHandler {
                         .details(details)
                         .build());
     }
-
+    @ExceptionHandler(CapacityException.class)
+    public ResponseEntity<ErrorResponse> handleCapacityException(CapacityException ex) {
+		log.warn("Capacity exceeded: {}", ex.getMessage());
+		return ResponseEntity
+				.status(HttpStatus.SERVICE_UNAVAILABLE)
+				.body(ErrorResponse.of("CAPACITY_EXCEEDED", ex.getMessage()));
+	}
     // ==================== Validation Exceptions ====================
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -213,7 +219,17 @@ public class GlobalExceptionHandler {
     // ==================== Technical Exceptions ====================
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleGeneric(Exception ex) {
+    public ResponseEntity<ErrorResponse> handleGeneric(Exception ex,
+            jakarta.servlet.http.HttpServletResponse response) {
+        // When a stream (SSE) response has already committed as text/event-stream,
+        // there is no converter that can serialize ErrorResponse, so writing it
+        // would trigger HttpMessageNotWritableException. Log and return null so the
+        // container lets the stream close; the client detects the dropped connection.
+        if (response.isCommitted() || "text/event-stream".equals(response.getContentType())) {
+            log.error("Unexpected error during {} stream (already committed): {}",
+                    response.getContentType(), ex.getMessage(), ex);
+            return null;
+        }
         // Log full stack trace for technical errors
         log.error("Unexpected error occurred", ex);
         // Return generic message to client to avoid leaking internal details

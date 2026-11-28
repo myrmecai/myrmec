@@ -2,12 +2,12 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine._protocol.payload;
 
-import ai.myrmec.engine.inference.InferenceMessage;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import ai.myrmec.engine.harness.runtime.inference.InferenceMessage;
 
 /**
  * execution.start payload (§8.1) — the V2 agent-channel shape (mirrors the

@@ -2,9 +2,9 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference;
 
-import ai.myrmec.engine.inference.InferenceMessage;
-
 import java.util.List;
+
+import ai.myrmec.engine.harness.runtime.inference.InferenceMessage;
 
 /**
  * Transcript composer â€” the seam where workflow â‰  conversation (Â§6.3).

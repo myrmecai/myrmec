@@ -3,10 +3,10 @@ package ai.myrmec.engine._controllers.conversation;
 import ai.myrmec.engine._system.security.ConversationAccessEvaluator;
 import ai.myrmec.engine._system.security.JwtTokenProvider;
 import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationMessage;
 import ai.myrmec.engine.conversation.ConversationService;
 import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
 import ai.myrmec.engine.conversation.stream.SseConversationSubscriber;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.user.User;
 import ai.myrmec.engine.user.UserPrincipal;
 import ai.myrmec.engine.user.UserRepository;
@@ -79,7 +79,7 @@ public class ConversationStreamController {
 
     private final ConversationStreamBroker broker;
     private final ConversationService conversationService;
-    private final ai.myrmec.engine.inference.SessionContextAssembler sessionContextAssembler;
+    private final ai.myrmec.engine.harness.runtime.session.SessionContextAssembler sessionContextAssembler;
     private final ObjectMapper objectMapper;
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
@@ -224,7 +224,7 @@ public class ConversationStreamController {
         if (conversation.getCurrentSessionId() == null) {
             return java.util.Optional.empty();
         }
-        ai.myrmec.engine.inference.Session session =
+        ai.myrmec.engine.harness.runtime.session.Session session =
                 sessionContextAssembler.findActiveSession(conversationId, "CONVERSATION");
         if (session == null) {
             return java.util.Optional.empty();

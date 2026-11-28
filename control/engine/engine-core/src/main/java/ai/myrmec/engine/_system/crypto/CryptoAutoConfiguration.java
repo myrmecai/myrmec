@@ -1,7 +1,7 @@
 package ai.myrmec.engine._system.crypto;
 
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
-import ai.myrmec.engine.inference.SessionRepository;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.inference.security.CredentialEnvelopeService;
 import ai.myrmec.engine.spi.crypto.EncryptionService;
 import org.springframework.beans.factory.annotation.Value;

@@ -2,11 +2,12 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.conversation;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.util.UUID;
+
 import org.springframework.stereotype.Service;
 
-import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Phase 7c unified protocol (P6-T6): records that a human approval decision

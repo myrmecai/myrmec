@@ -28,7 +28,7 @@ public class InferenceRequestSpec {
     private final long sequenceNo;          // assistant sequence no (conversation) / step index (workflow)
     private final String stepId;           // workflow step id (nullable for conversation turns)
     private final String governanceProfileCode;  // resolved profile code (for manifest audit)
-    private final ai.myrmec.engine.context.ContextSnapshot contextSnapshot;  // pinned snapshot (null for IMMEDIATE_EFFECT)
+    private final ai.myrmec.engine.harness.runtime.context.ContextSnapshot contextSnapshot;  // pinned snapshot (null for IMMEDIATE_EFFECT)
     private final String contextPinning;  // resolved pinning label (PINNED_AT_START or IMMEDIATE_EFFECT)
 
     // â”€â”€ Workflow-specific (TaskAssignPayload fields) â”€â”€

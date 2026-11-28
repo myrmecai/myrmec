@@ -20,19 +20,23 @@ import ai.myrmec.engine._system.exception.BadRequestException;
 import ai.myrmec.engine._system.exception.CapacityException;
 import ai.myrmec.engine._system.exception.ResourceNotFoundException;
 import ai.myrmec.engine.agent.AgentHost;
+import ai.myrmec.engine.agent.AgentProfileVersionRepository;
 import ai.myrmec.engine.agent.HostSelectionService;
 import ai.myrmec.engine.assistant.Assistant;
-import ai.myrmec.engine.assistant.AssistantAgentBindingRepository;
 import ai.myrmec.engine.assistant.AssistantRepository;
 import ai.myrmec.engine.assistant.AssistantVersion;
 import ai.myrmec.engine.assistant.AssistantVersionRepository;
-import ai.myrmec.engine.agent.AgentProfileVersionRepository;
 import ai.myrmec.engine.audit.AuditEventService;
 import ai.myrmec.engine.conversation.event.ConversationArchivedEvent;
 import ai.myrmec.engine.conversation.event.ConversationClosedEvent;
-import ai.myrmec.engine.inference.SessionAllocator;
+import ai.myrmec.engine.harness.AgentRoleType;
+import ai.myrmec.engine.harness.HarnessAgentBinding;
+import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
+import ai.myrmec.engine.harness.runtime.run.HarnessRunService;
+import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
 import ai.myrmec.engine.model.ModelService;
-import ai.myrmec.engine.team.Team;
 import ai.myrmec.engine.team.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,16 +69,17 @@ public class ConversationService {
     private final AuditEventService auditEventService;
     private final AssistantRepository assistantRepository;
     private final AssistantVersionRepository assistantVersionRepository;
-    private final AssistantAgentBindingRepository assistantAgentBindingRepository;
+    private final HarnessAgentBindingRepository harnessAgentBindingRepository;
     private final AgentProfileVersionRepository agentProfileVersionRepository;
-    private final ai.myrmec.engine.inference.SessionContextAssembler sessionContextAssembler;
+    private final ai.myrmec.engine.harness.runtime.session.SessionContextAssembler sessionContextAssembler;
     private final ai.myrmec.engine.governance.GovernancePolicyResolver governancePolicyResolver;
-    private final ai.myrmec.engine.context.InstructionAssetVersionResolver instructionAssetVersionResolver;
+    private final ai.myrmec.engine.harness.runtime.context.InstructionAssetVersionResolver instructionAssetVersionResolver;
     private final HostSelectionService hostSelectionService;
     private final TeamService teamService;
     private final SessionAllocator sessionAllocator;
-    private final ai.myrmec.engine.inference.SessionRepository sessionRepository;
+    private final ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository;
     private final ModelService modelService;
+    private final HarnessRunService harnessRunService;
     /** Lazy provider: HostControlWebSocketHandler injects ConversationService,
      * so a direct field would cycle. Resolved only at the offer call site. */
     private final org.springframework.beans.factory.ObjectProvider<
@@ -128,7 +133,7 @@ public class ConversationService {
 
         // Build and set the context snapshot if the governance profile has
         // CONTEXT_PINNING=ON
-        ai.myrmec.engine.context.ContextSnapshot snapshot = buildContextSnapshot(assistant.getTeamId());
+        ai.myrmec.engine.harness.runtime.context.ContextSnapshot snapshot = buildContextSnapshot(assistant.getTeamId());
         conversation.setContextSnapshot(snapshot);
 
         conversation = conversationRepository.save(conversation);
@@ -140,6 +145,7 @@ public class ConversationService {
             owner.setRole(ConversationParticipant.Role.OWNER);
             participantRepository.save(owner);
         }
+        harnessRunService.createRun(conversation);
         return conversation;
     }
 
@@ -163,7 +169,7 @@ public class ConversationService {
             throw new BadRequestException("Conversation is " + conversation.getStatus()
                     + " and cannot be started");
         }
-
+/*
         // Resume: an existing session is attached and still open.
         if (conversation.getCurrentSessionId() != null
                 && isOpenSession(conversation.getCurrentSessionId())) {
@@ -173,13 +179,15 @@ public class ConversationService {
         }
 
         startNewSession(conversation);
+        */
+        harnessRunService.start(conversation);
         return conversation;
     }
 
     /** Whether a session id points at a still-open (not CLOSED) session. */
     private boolean isOpenSession(UUID sessionId) {
         return sessionRepository.findById(sessionId)
-                .map(s -> !ai.myrmec.engine.inference.SessionAllocator.ALLOC_STATE_CLOSED
+                .map(s -> !ai.myrmec.engine.harness.runtime.session.SessionAllocator.ALLOC_STATE_CLOSED
                         .equals(s.getAllocationState()))
                 .orElse(false);
     }
@@ -654,68 +662,8 @@ public class ConversationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", conversationId));
     }
 
-    /**
-     * Per-turn context-window read-model (UC-013 header "context bagel").
-     *
-     * <p>{@code contextTokens} is the token count of the conversation's latest
-     * ASSISTANT turn — an approximation of the current context size, since the
-     * engine does not yet persist per-turn prompt-token usage separately.
-     * {@code maxContextTokens} is the serving model's declared context-window
-     * ceiling.</p>
-     */
-    @Transactional(readOnly = true)
-    public ai.myrmec.engine.conversation.dto.ConversationContextResponse context(UUID conversationId) {
-        Conversation conversation = findById(conversationId);
 
-        // Primary source: the live context size tracked from MODEL_USAGE
-        // events. Fall back to the latest ASSISTANT turn's token count when
-        // the conversation predates context-token tracking.
-        Integer contextTokens = conversation.getContextTokens();
-        if (contextTokens == null) {
-            List<ConversationMessage> all = messageRepository
-                    .findByConversationIdOrderBySequenceNoAsc(conversationId);
-            for (int i = all.size() - 1; i >= 0; i--) {
-                ConversationMessage m = all.get(i);
-                if (m.getRole() == ConversationMessage.Role.ASSISTANT && m.getTokenCount() != null) {
-                    contextTokens = m.getTokenCount();
-                    break;
-                }
-            }
-        }
 
-        Integer maxContextTokens = resolveContextWindow(conversation);
-
-        return ai.myrmec.engine.conversation.dto.ConversationContextResponse
-                .of(contextTokens, maxContextTokens);
-    }
-
-    /**
-     * The serving model's context-window ceiling, or null when the assistant's
-     * PRIMARY binding has no published profile version / model, or the model
-     * declares no window. Never throws — a lookup failure must not block the
-     * context read.
-     */
-    private Integer resolveContextWindow(Conversation conversation) {
-        try {
-            UUID assistantVersionId = conversation.getAssistantVersionId();
-            if (assistantVersionId == null) {
-                return null;
-            }
-            return assistantAgentBindingRepository
-                    .findByAssistantVersionIdAndRoleType(
-                            assistantVersionId,
-                            ai.myrmec.engine.assistant.AssistantAgentBinding.RoleType.PRIMARY)
-                    .stream().findFirst()
-                    .map(ai.myrmec.engine.assistant.AssistantAgentBinding::getAgentProfileVersionId)
-                    .flatMap(agentProfileVersionRepository::findById)
-                    .map(ai.myrmec.engine.agent.AgentProfileVersion::getDefaultModel)
-                    .map(modelService::findByCode)
-                    .map(ai.myrmec.engine.model.Model::getContextWindowTokens)
-                    .orElse(null);
-        } catch (Exception e) {
-            return null;
-        }
-    }
 
     /**
      * Render a conversation transcript to Markdown for export / handoff
@@ -1210,11 +1158,11 @@ public class ConversationService {
     }
 
     /**
-     * Build a {@link ai.myrmec.engine.context.ContextSnapshot} for the Team
+     * Build a {@link ai.myrmec.engine.harness.runtime.context.ContextSnapshot} for the Team
      * if the governance profile has {@code CONTEXT_PINNING=ON} (PINNED_AT_START).
      * Returns null for {@code IMMEDIATE_EFFECT} profiles.
      */
-    private ai.myrmec.engine.context.ContextSnapshot buildContextSnapshot(UUID teamId) {
+    private ai.myrmec.engine.harness.runtime.context.ContextSnapshot buildContextSnapshot(UUID teamId) {
         var policy = governancePolicyResolver.resolve(
                 ai.myrmec.engine.governance.GovernanceScope.ofTeam(teamId));
         String contextPinning = ai.myrmec.engine.governance.ProductFeature.CONTEXT_PINNING
@@ -1231,7 +1179,7 @@ public class ConversationService {
         java.util.List<UUID> knowledgeSourceIds = sessionContextAssembler
                 .resolveActiveKnowledgeSourceIds(teamId);
 
-        return new ai.myrmec.engine.context.ContextSnapshot(
+        return new ai.myrmec.engine.harness.runtime.context.ContextSnapshot(
                 policy.code(),
                 instructionVersionIds,
                 knowledgeSourceIds);

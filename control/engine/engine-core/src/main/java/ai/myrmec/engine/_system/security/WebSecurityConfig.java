@@ -15,6 +15,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfigurationSource;
 
+import ai.myrmec.engine._system.common.Constants;
 import lombok.RequiredArgsConstructor;
 
 @Configuration
@@ -64,10 +65,10 @@ public class WebSecurityConfig {
                         .requestMatchers("/api/v1/agent/auth/host/**").permitAll()
                         // Unified protocol §4.2 — host-control socket; auth is
                         // performed in the handshake interceptor (HOST_JWT).
-                        .requestMatchers("/api/v1/agent/host/ws").permitAll()
+                        .requestMatchers(Constants.HOST_CHANNEL_ENDPOINT).permitAll()
                         // Unified protocol §7.5 — dedicated session channel; same
                         // HOST_JWT handshake gate, single-use token in the payload.
-                        .requestMatchers("/api/v1/agent/host/ws/channel").permitAll()
+                        .requestMatchers(Constants.SESSION_CHANNEL_ENDPOINT).permitAll()
                         // User-facing conversation stream (SSE) - token arrives as a
                         // ?token= query param (EventSource can't set headers) and is
                         // validated inside ConversationStreamController.

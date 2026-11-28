@@ -17,6 +17,8 @@ import lombok.Setter;
 import java.time.Instant;
 import java.util.UUID;
 
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+
 /**
  * Conversation — durable container for an interactive chat. Maps 1:1 with
  * the {@code conversations} table.
@@ -178,7 +180,7 @@ public class Conversation {
 
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "context_snapshot", columnDefinition = "jsonb")
-    private ai.myrmec.engine.context.ContextSnapshot contextSnapshot;
+    private ai.myrmec.engine.harness.runtime.context.ContextSnapshot contextSnapshot;
 
     @Column(name = "current_session_id")
     private UUID currentSessionId;

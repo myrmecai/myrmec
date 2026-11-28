@@ -1,9 +1,9 @@
 package ai.myrmec.engine.external.dto;
 
-import ai.myrmec.engine.conversation.ConversationMessage;
-
 import java.time.Instant;
 import java.util.UUID;
+
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 
 /**
  * External-API view of a single conversation message. The {@code sequenceNo}

@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * indistinguishable on the wire from an assistant reply. The dispatcher marks
  * the conversation here at summarise-dispatch time with the coverage the
  * summary will fold; the inbound completion handler consumes the mark to route
- * that completion into a {@link ai.myrmec.engine.conversation.ConversationMessage.Role#CONTEXT_SUMMARY}
+ * that completion into a {@link ai.myrmec.engine.harness.runtime.messages.ConversationMessage.Role#CONTEXT_SUMMARY}
  * row (with the right {@code coversUpToSequenceNo}) instead of an ASSISTANT
  * row, and crucially to <em>not</em> re-trigger summarisation (loop guard).</p>
  *

@@ -38,7 +38,6 @@ import ai.myrmec.engine._protocol.SessionCredential;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SessionOpenPayload(
-        UUID sessionId,
         String kind,             // "CONVERSATION" | "WORKFLOW"
         UUID teamId,             // the Team (was "projectId" pre-rename)
         String ref,              // conversation id or workflow request id (nullable)

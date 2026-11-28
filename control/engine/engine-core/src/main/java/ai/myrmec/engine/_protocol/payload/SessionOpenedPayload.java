@@ -4,8 +4,8 @@ package ai.myrmec.engine._protocol.payload;
 
 import java.util.UUID;
 
-/** session.opened payload (§7.4): context installed, ready for execution. */
+/** session.opened payload (§7.4): context installed, ready for execution.
+ *  sessionId travels once, on the envelope. */
 public record SessionOpenedPayload(
-        UUID sessionId,
         boolean ready,
         String channelMode) {}

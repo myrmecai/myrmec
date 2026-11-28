@@ -2,10 +2,10 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference.execution.interaction;
 
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionRepository;
-import ai.myrmec.engine.inference.execution.SessionExecution;
-import ai.myrmec.engine.inference.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.inference.execution.SessionPolicyService;
 import ai.myrmec.engine.spi.quota.QuotaPolicyEngine;
 import ai.myrmec.engine.spi.quota.QuotaResourceType;

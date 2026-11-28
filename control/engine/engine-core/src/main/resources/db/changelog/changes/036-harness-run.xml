@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        harness_run: the durable runtime instance of a harness.
+
+        A harness_run is 1:1 with a Conversation and 1:1 with a WorkflowTask
+        execution (the id IS the conversation/task-attempt id). It is the
+        spine that a run's sessions, executions (turns), events, and messages
+        all hang off. It carries the host-independent SessionOpenPayload
+        snapshot built at creation, and the run-scoped message/turn ordinal
+        (message_sequence_no).
+    -->
+    <changeSet id="036-harness-run-create" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="harness_run"/>
+            </not>
+        </preConditions>
+
+        <createTable tableName="harness_run">
+            <column name="id" type="uuid" remarks="Run id; equals the conversation id (CONVERSATION) or task attempt id (WORKFLOW)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="harness_id" type="uuid" remarks="The harness whose agent bindings drive this run">
+                <constraints nullable="false"/>
+            </column>
+            <column name="service_type" type="varchar(20)" remarks="CONVERSATION | WORKFLOW">
+                <constraints nullable="false"/>
+            </column>
+            <column name="team_id" type="uuid" remarks="The team the run serves">
+                <constraints nullable="false"/>
+            </column>
+            <column name="current_session_id" type="uuid" remarks="The live session pointer (set on offer, cleared on close)"/>
+            <column name="initial_payload_json" type="text" remarks="Serialized SessionOpenPayload snapshot built at creation (host-independent)"/>
+            <column name="message_sequence_no" type="bigint" defaultValueNumeric="0" remarks="Run-scoped turn/message ordinal across sessions">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="timestamp with time zone" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <addForeignKeyConstraint
+            baseTableName="harness_run"
+            baseColumnNames="harness_id"
+            constraintName="fk_harness_run_harness"
+            referencedTableName="harness"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+
+        <addForeignKeyConstraint
+            baseTableName="harness_run"
+            baseColumnNames="team_id"
+            constraintName="fk_harness_run_team"
+            referencedTableName="teams"
+            referencedColumnNames="id"/>
+
+        <addForeignKeyConstraint
+            baseTableName="harness_run"
+            baseColumnNames="current_session_id"
+            constraintName="fk_harness_run_current_session"
+            referencedTableName="sessions"
+            referencedColumnNames="id"
+            onDelete="SET NULL"/>
+
+        <createIndex indexName="idx_harness_run_harness" tableName="harness_run">
+            <column name="harness_id"/>
+        </createIndex>
+
+        <createIndex indexName="idx_harness_run_team" tableName="harness_run">
+            <column name="team_id"/>
+        </createIndex>
+
+        <createIndex indexName="uq_harness_run_current_session" tableName="harness_run" unique="true">
+            <column name="current_session_id"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

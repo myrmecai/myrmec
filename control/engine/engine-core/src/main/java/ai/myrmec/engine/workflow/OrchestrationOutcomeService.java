@@ -49,8 +49,8 @@ public class OrchestrationOutcomeService {
     private final WorkflowProgressionService progressionService;
     /** Pause-time coordinator pinning (design D11): resolves the paused
      * attempt's serving host from its execution session. */
-    private final ai.myrmec.engine.inference.execution.SessionExecutionRepository sessionExecutionRepository;
-    private final ai.myrmec.engine.inference.SessionRepository sessionRepository;
+    private final ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository sessionExecutionRepository;
+    private final ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository;
     private final ai.myrmec.engine.agent.AgentHostInstanceRepository agentHostInstanceRepository;
     private final OrchestrationAffinityResolver affinityResolver;
 
@@ -59,8 +59,8 @@ public class OrchestrationOutcomeService {
             WorkflowTaskRepository taskRepository,
             WorkflowRequestRepository requestRepository,
             WorkflowProgressionService progressionService,
-            ai.myrmec.engine.inference.execution.SessionExecutionRepository sessionExecutionRepository,
-            ai.myrmec.engine.inference.SessionRepository sessionRepository,
+            ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository sessionExecutionRepository,
+            ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository,
             ai.myrmec.engine.agent.AgentHostInstanceRepository agentHostInstanceRepository,
             OrchestrationAffinityResolver affinityResolver) {
         this.attemptRepository = attemptRepository;
@@ -292,7 +292,7 @@ public class OrchestrationOutcomeService {
             UUID servingHostId = sessionExecutionRepository
                     .findByDispatchId(attempt.getId())
                     .map(exec -> sessionRepository.findById(exec.getSessionId())
-                            .map(ai.myrmec.engine.inference.Session::getHostInstanceId)
+                            .map(ai.myrmec.engine.harness.runtime.session.Session::getHostInstanceId)
                             .orElse(null))
                     .flatMap(instanceId -> instanceId == null
                             ? java.util.Optional.<UUID>empty()

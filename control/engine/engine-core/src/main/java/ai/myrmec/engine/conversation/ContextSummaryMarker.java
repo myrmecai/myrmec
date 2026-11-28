@@ -2,6 +2,8 @@ package ai.myrmec.engine.conversation;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+
 /**
  * Marker persisted in {@link ConversationMessage#getPayloadJson()} on a
  * {@link ConversationMessage.Role#CONTEXT_SUMMARY} row (#8). It pins exactly

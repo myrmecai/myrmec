@@ -2,6 +2,7 @@ package ai.myrmec.engine.conversation;
 
 import ai.myrmec.engine.conversation.dispatch.ConversationTurnDispatcher;
 import ai.myrmec.engine.conversation.dispatch.SummaryInFlightRegistry;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.setting.SystemSettingService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;

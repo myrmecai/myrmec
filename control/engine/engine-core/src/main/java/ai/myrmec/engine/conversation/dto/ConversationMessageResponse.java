@@ -1,9 +1,9 @@
 package ai.myrmec.engine.conversation.dto;
 
-import ai.myrmec.engine.conversation.ConversationMessage;
-
 import java.time.Instant;
 import java.util.UUID;
+
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 
 public record ConversationMessageResponse(
         UUID id,

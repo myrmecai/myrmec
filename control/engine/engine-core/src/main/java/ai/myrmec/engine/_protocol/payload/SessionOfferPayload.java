@@ -6,10 +6,10 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
-/** session.offer payload (§7.1): one tentative slot reservation. */
+/** session.offer payload (§7.1): one tentative slot reservation.
+ *  sessionId travels once, on the envelope. */
 public record SessionOfferPayload(
         UUID allocationId,
-        UUID sessionId,
         String kind,               // CONVERSATION | ORCHESTRATION_TASK
         Ref ref,
         Requirements requirements,

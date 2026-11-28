@@ -3,8 +3,8 @@
 package ai.myrmec.engine.inference.execution.interaction;
 
 import ai.myrmec.engine._system.exception.ResourceInUseDetail;
-import ai.myrmec.engine.inference.execution.SessionExecution;
-import ai.myrmec.engine.inference.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;

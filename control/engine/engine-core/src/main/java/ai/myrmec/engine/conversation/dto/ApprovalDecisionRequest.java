@@ -1,6 +1,6 @@
 package ai.myrmec.engine.conversation.dto;
 
-import ai.myrmec.engine.conversation.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import jakarta.validation.constraints.NotNull;
 
 /**

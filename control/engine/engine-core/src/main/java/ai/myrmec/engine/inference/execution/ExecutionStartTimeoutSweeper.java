@@ -4,9 +4,12 @@ package ai.myrmec.engine.inference.execution;
 
 import ai.myrmec.engine._controllers.websocket.HostChannelWebSocketHandler;
 import ai.myrmec.engine._protocol.payload.SessionCloseReason;
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionAllocator;
-import ai.myrmec.engine.inference.SessionRepository;
+import ai.myrmec.engine.harness.runtime.execution.ExecutionRegistry;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.workflow.OrchestrationOutcomeService;
 import ai.myrmec.engine.workflow.TaskAttemptService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -165,7 +168,8 @@ public class ExecutionStartTimeoutSweeper {
 
     private void closeSession(UUID sessionId, String reasonCode) {
         sessionAllocator.close(sessionId, reasonCode);
-        hostControlWebSocketHandler.sendSessionClose(sessionId, reasonCode);
+        //TODO: hostControlWebSocketHandler.sendSessionClose(sessionId, reasonCode);
+     //   hostControlWebSocketHandler.sendSessionClose(sessionId, reasonCode);
     }
 
     /** The recorded terminal outcome as a §8.5 error-shaped map. */

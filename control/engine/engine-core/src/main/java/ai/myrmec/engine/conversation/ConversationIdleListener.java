@@ -12,6 +12,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import ai.myrmec.engine._controllers.websocket.AgentChannelWebSocketHandler;
 import ai.myrmec.engine._controllers.websocket.HostChannelWebSocketHandler;
 import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine._protocol.WebSocketMessage;
@@ -19,8 +20,8 @@ import ai.myrmec.engine.conversation.event.ConversationArchivedEvent;
 import ai.myrmec.engine.conversation.event.ConversationClosedEvent;
 import ai.myrmec.engine.conversation.event.IdleSessionExpiredEvent;
 import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionRepository;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -54,7 +55,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ConversationIdleListener {
 
-    private final HostChannelWebSocketHandler hostControlWebSocketHandler;
+    private final AgentChannelWebSocketHandler agentChannelHandler;
     private final ConversationStreamBroker streamBroker;
     private final ObjectMapper objectMapper;
     private final SessionRepository sessionRepository;
@@ -69,7 +70,7 @@ public class ConversationIdleListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(IdleSessionExpiredEvent event) {
         try {
-            hostControlWebSocketHandler.sendSessionClose(event.sessionId(), "IDLE_LEASE_EXPIRED");
+            agentChannelHandler.sendSessionClose(event.sessionId(), "IDLE_LEASE_EXPIRED");
         } catch (Exception e) {
             log.warn("Host session.close push for idle session {} failed: {}",
                     event.sessionId(), e.getMessage());
@@ -103,7 +104,7 @@ public class ConversationIdleListener {
                 continue;
             }
             try {
-                hostControlWebSocketHandler.sendSessionClose(session.getId(), reason);
+                agentChannelHandler.sendSessionClose(session.getId(), reason);
             } catch (Exception e) {
                 log.warn("Host session.close push for session {} on conversation {} failed: {}",
                         session.getId(), conversationId, e.getMessage());

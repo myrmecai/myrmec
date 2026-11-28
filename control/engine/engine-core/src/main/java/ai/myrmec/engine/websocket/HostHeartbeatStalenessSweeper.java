@@ -4,7 +4,7 @@ package ai.myrmec.engine.websocket;
 
 import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
-import ai.myrmec.engine.inference.SessionAllocator;
+import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;

@@ -5,8 +5,8 @@ package ai.myrmec.engine._protocol.payload;
 import java.time.Instant;
 import java.util.UUID;
 
-/** session.closed payload (§9): cleanup confirmed, slot returned. */
+/** session.closed payload (§9): cleanup confirmed, slot returned.
+ *  sessionId travels once, on the envelope. */
 public record SessionClosedPayload(
-        UUID sessionId,
         Instant closedAt,
         String reasonCode) {}

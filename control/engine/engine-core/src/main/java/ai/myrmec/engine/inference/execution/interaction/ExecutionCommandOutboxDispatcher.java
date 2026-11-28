@@ -2,9 +2,11 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference.execution.interaction;
 
-import ai.myrmec.engine.inference.execution.ExecutionCommandSender;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.extern.slf4j.Slf4j;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -12,10 +14,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
-import java.util.function.Function;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * §3.4 (plan 2026-10-03-session-interaction): the persisted-command

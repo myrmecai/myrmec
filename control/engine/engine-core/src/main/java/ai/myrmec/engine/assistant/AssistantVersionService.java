@@ -1,21 +1,23 @@
 package ai.myrmec.engine.assistant;
 
-import ai.myrmec.engine._system.exception.BadRequestException;
-import ai.myrmec.engine._system.exception.DraftConflictException;
-import ai.myrmec.engine._system.exception.ResourceNotFoundException;
-import ai.myrmec.engine._system.exception.ValidationDetail;
-import ai.myrmec.engine.knowledge.KnowledgeProviderRepository;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import ai.myrmec.engine._system.exception.BadRequestException;
+import ai.myrmec.engine._system.exception.DraftConflictException;
+import ai.myrmec.engine._system.exception.ResourceNotFoundException;
+import ai.myrmec.engine._system.exception.ValidationDetail;
+import ai.myrmec.engine.harness.HarnessService;
+import ai.myrmec.engine.knowledge.KnowledgeProviderRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Version-lifecycle service for the Assistant entity (#92,
@@ -38,8 +40,7 @@ public class AssistantVersionService {
     private final AssistantVersionRepository versionRepository;
     private final AssistantRepository assistantRepository;
     private final KnowledgeProviderRepository knowledgeProviderRepository;
-    private final AssistantAgentBindingRepository assistantAgentBindingRepository;
-    private final ai.myrmec.engine.agent.AgentProfileVersionService agentProfileVersionService;
+    private final HarnessService harnessService;
 
     // ==================== Draft creation ====================
 
@@ -83,7 +84,7 @@ public class AssistantVersionService {
         draft.setDraftOwnerId(ownerId);
         draft.setParentVersionId(currentVersionId);
         draft = versionRepository.save(draft);
-        cloneBindingsForDraft(currentVersionId, draft.getId());
+    //    cloneBindingsForDraft(currentVersionId, draft.getId());
         return draft;
     }
 
@@ -172,7 +173,7 @@ public class AssistantVersionService {
         draft.setPublishedAt(Instant.now());
         draft.setPublishedBy(publisherId);
         AssistantVersion published = versionRepository.save(draft);
-        stampProfileVersions(published.getId());
+        harnessService.stampAgentProfileVersions(published.getId());
 
         assistant.setCurrentVersionId(published.getId());
         assistantRepository.save(assistant);
@@ -340,30 +341,13 @@ public class AssistantVersionService {
                 .orElseThrow(() -> ResourceNotFoundException.of("Assistant", assistantId));
     }
 
-    /**
-     * Freeze the profile ensemble at publish: for every binding on this
-     * (now-published) version, resolve the profile's current published version
-     * and stamp it on the binding. Once stamped, the binding row is immutable
-     * alongside its published assistant version — the profile can republish a
-     * newer version without changing this assistant version's behaviour.
-     */
-    private void stampProfileVersions(UUID assistantVersionId) {
-        for (AssistantAgentBinding binding
-                : assistantAgentBindingRepository.findByAssistantVersionIdOrderByRoleTypeAsc(assistantVersionId)) {
-            if (binding.getAgentProfileVersionId() == null) {
-                var version = agentProfileVersionService.requirePublished(binding.getAgentProfileId());
-                binding.setAgentProfileVersionId(version.getId());
-                assistantAgentBindingRepository.save(binding);
-            }
-        }
-    }
 
     /**
      * Copy the parent's role bindings onto the new draft (re-pointed to the
      * draft id). The {@code agentProfileVersionId} is deliberately NOT copied —
      * the draft re-resolves "latest published" at its own publish time.
      */
-    private void cloneBindingsForDraft(UUID sourceVersionId, UUID draftVersionId) {
+ /*   private void cloneBindingsForDraft(UUID sourceVersionId, UUID draftVersionId) {
         for (AssistantAgentBinding src
                 : assistantAgentBindingRepository.findByAssistantVersionIdOrderByRoleTypeAsc(sourceVersionId)) {
             AssistantAgentBinding copy = new AssistantAgentBinding();
@@ -376,7 +360,7 @@ public class AssistantVersionService {
             assistantAgentBindingRepository.save(copy);
         }
     }
-
+*/
     private static java.util.Optional<UUID> parseUuid(String value) {
         try {
             return java.util.Optional.of(UUID.fromString(value));

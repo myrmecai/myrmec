@@ -1,7 +1,7 @@
 package ai.myrmec.engine.mywork.dto;
 
 import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.workflow.WorkflowTask;
 
 import java.time.Instant;

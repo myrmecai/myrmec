@@ -2,11 +2,12 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference.execution.interaction;
 
-import ai.myrmec.engine.inference.execution.SessionExecution;
-import ai.myrmec.engine.inference.execution.SessionExecutionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

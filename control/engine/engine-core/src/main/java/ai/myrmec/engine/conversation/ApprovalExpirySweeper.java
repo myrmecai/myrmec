@@ -16,6 +16,8 @@ import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine._protocol.WebSocketMessage;
 import ai.myrmec.engine._protocol.payload.ApprovalDecisionPayload;
 import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 

@@ -2,9 +2,10 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference;
 
-import ai.myrmec.engine.inference.InferenceMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+
+import ai.myrmec.engine.harness.runtime.inference.InferenceMessage;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

@@ -11,6 +11,8 @@ public interface HarnessAgentBindingRepository extends JpaRepository<HarnessAgen
 
     List<HarnessAgentBinding> findByHarnessIdOrderByRoleTypeAsc(UUID harnessId);
 
+    List<HarnessAgentBinding> findByHarnessId(UUID harnessId);
+
     List<HarnessAgentBinding> findByHarnessIdAndRoleType(UUID harnessId, AgentRoleType roleType);
 
     boolean existsByHarnessIdAndAgentAlias(UUID harnessId, String agentAlias);

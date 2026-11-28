@@ -3,37 +3,6 @@
 
 package ai.myrmec.engine.conversation.dispatch;
 
-import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
-import ai.myrmec.engine.agent.AgentHost;
-import ai.myrmec.engine.agent.AgentHostInstance;
-import ai.myrmec.engine.agent.AgentHostInstanceRepository;
-import ai.myrmec.engine.agent.AgentProfile;
-import ai.myrmec.engine.agent.AgentProfileRepository;
-import ai.myrmec.engine.agent.AgentProfileVersionRepository;
-import ai.myrmec.engine.agent.HostSelectionService;
-import ai.myrmec.engine.assistant.AssistantAgentBinding;
-import ai.myrmec.engine.assistant.AssistantAgentBindingRepository;
-import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationMessage;
-import ai.myrmec.engine.conversation.ConversationRepository;
-import ai.myrmec.engine.conversation.ConversationService;
-import ai.myrmec.engine.inference.Session;
-import ai.myrmec.engine.inference.SessionAllocator;
-import ai.myrmec.engine.inference.SessionRepository;
-import ai.myrmec.engine.inference.execution.ExecutionCommandSender;
-import ai.myrmec.engine.inference.execution.ExecutionInputAssembler;
-import ai.myrmec.engine.inference.execution.ExecutionRegistry;
-import ai.myrmec.engine.inference.execution.SessionExecution;
-import ai.myrmec.engine.inference.execution.SessionExecutionRepository;
-import ai.myrmec.engine.spi.quota.QuotaDecision;
-import ai.myrmec.engine.spi.quota.QuotaPolicyEngine;
-import ai.myrmec.engine.spi.quota.QuotaResourceType;
-import ai.myrmec.engine.spi.quota.QuotaScope;
-import ai.myrmec.engine.inference.InferenceMessage;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,6 +11,36 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
+
+import org.springframework.stereotype.Service;
+
+import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
+import ai.myrmec.engine.agent.AgentHost;
+import ai.myrmec.engine.agent.AgentHostInstance;
+import ai.myrmec.engine.agent.AgentHostInstanceRepository;
+import ai.myrmec.engine.agent.AgentProfile;
+import ai.myrmec.engine.agent.AgentProfileRepository;
+import ai.myrmec.engine.agent.AgentProfileVersionRepository;
+import ai.myrmec.engine.agent.HostSelectionService;
+import ai.myrmec.engine.conversation.Conversation;
+import ai.myrmec.engine.conversation.ConversationRepository;
+import ai.myrmec.engine.conversation.ConversationService;
+import ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender;
+import ai.myrmec.engine.harness.runtime.execution.ExecutionRegistry;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.inference.InferenceMessage;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
+import ai.myrmec.engine.harness.runtime.session.SessionRepository;
+import ai.myrmec.engine.inference.execution.ExecutionInputAssembler;
+import ai.myrmec.engine.spi.quota.QuotaDecision;
+import ai.myrmec.engine.spi.quota.QuotaPolicyEngine;
+import ai.myrmec.engine.spi.quota.QuotaResourceType;
+import ai.myrmec.engine.spi.quota.QuotaScope;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Routes a freshly-arrived USER message onto the unified host-control socket
@@ -114,7 +113,6 @@ public class ConversationTurnDispatcher {
     private final ConversationService conversationService;
     private final AgentProfileRepository agentProfileRepository;
     private final AgentProfileVersionRepository agentProfileVersionRepository;
-    private final AssistantAgentBindingRepository assistantAgentBindingRepository;
     private final QuotaPolicyEngine quotaPolicyEngine;
     private final ai.myrmec.engine.snapshot.SnapshotWriter snapshotWriter;
     private final ai.myrmec.engine.conversation.ConversationNoticeService conversationNoticeService;
@@ -172,10 +170,12 @@ public class ConversationTurnDispatcher {
      * decline).
      */
     private Optional<AgentProfile> pinnedProfileOf(Conversation conversation) {
-        UUID assistantVersionId = conversation.getAssistantVersionId();
+    	 return Optional.empty();
+         /*   UUID assistantVersionId = conversation.getAssistantVersionId();
         if (assistantVersionId == null) {
             return Optional.empty();
         }
+  
         return assistantAgentBindingRepository
                 .findByAssistantVersionIdAndRoleType(
                         assistantVersionId, AssistantAgentBinding.RoleType.PRIMARY)
@@ -183,6 +183,7 @@ public class ConversationTurnDispatcher {
                 .map(AssistantAgentBinding::getAgentProfileVersionId)
                 .flatMap(agentProfileVersionRepository::findByIdWithTools)
                 .map(v -> agentProfileRepository.findById(v.getProfileId()).orElse(null));
+                */
     }
 
     /**
@@ -215,13 +216,14 @@ public class ConversationTurnDispatcher {
         UUID hostId = hostOpt.get().getId();
 
         // Â§3.7/Â§16.1: the profile comes from the conversation's pinned version.
+        /* TODO: re-enable once the assistant binding is restored
         if (pinnedProfileOf(conversation).isEmpty()) {
             log.warn("Cannot dispatch turn \u2014 conversation {} has no pinned profile version",
                     conversationId);
             conversationNoticeService.emitNoAgentNotice(conversationId);
             return false;
         }
-
+*/
         long preRowSequence = nextAssistantSequence(conversationId);
         boolean staged = stageTurn(conversation, hostId, preRowSequence,
                 (sessionId, seq) -> buildTurn(conversation, sessionId, seq),
@@ -267,13 +269,13 @@ public class ConversationTurnDispatcher {
             return false;
         }
         UUID hostId = hostOpt.get().getId();
-
+        /* TODO: re-enable once the assistant binding is restored
         if (pinnedProfileOf(conversation).isEmpty()) {
             log.warn("Cannot dispatch summary \u2014 conversation {} has no pinned profile version",
                     conversationId);
             return false;
         }
-
+		*/
         long preRowSequence = nextAssistantSequence(conversationId);
         boolean staged = stageTurn(conversation, hostId, preRowSequence,
                 (sessionId, seq) -> buildSummaryTurn(conversation, sessionId, seq,

@@ -22,15 +22,14 @@ import ai.myrmec.engine._protocol.payload.ExecutionEventPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionFailedPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionInputRequestedPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionPausedPayload;
-import ai.myrmec.engine.agent.AgentProfileVersion;
 import ai.myrmec.engine.agent.AgentProfileVersionRepository;
-import ai.myrmec.engine.assistant.AssistantAgentBinding;
-import ai.myrmec.engine.assistant.AssistantAgentBindingRepository;
 import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationMessage;
 import ai.myrmec.engine.conversation.ConversationRepository;
 import ai.myrmec.engine.conversation.ConversationService;
 import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.inference.execution.interaction.InteractionUsageService;
 import ai.myrmec.engine.security.scan.SecretLeakService;
 import ai.myrmec.engine.spi.quota.QuotaPolicyEngine;
@@ -72,8 +71,7 @@ public class ExecutionBridge {
     private final ai.myrmec.engine.workflow.WorkflowTaskRepository workflowTaskRepository;
     private final ConversationRepository conversationRepository;
     private final AgentProfileVersionRepository agentProfileVersionRepository;
-    private final AssistantAgentBindingRepository assistantAgentBindingRepository;
-    private final ai.myrmec.engine.inference.SessionRepository sessionRepository;
+    private final ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository;
     private final ObjectMapper objectMapper;
 
     /**
@@ -703,7 +701,7 @@ public class ExecutionBridge {
     /** The conversation id behind a session row (refId), null when unknown. */
     private UUID sessionRefIdOf(UUID sessionId) {
         return sessionRepository.findById(sessionId)
-                .map(ai.myrmec.engine.inference.Session::getRefId)
+                .map(ai.myrmec.engine.harness.runtime.session.Session::getRefId)
                 .orElse(null);
     }
 
@@ -798,6 +796,7 @@ public class ExecutionBridge {
             if (assistantVersionId == null) {
                 return null;
             }
+            /*
             return assistantAgentBindingRepository
                     .findByAssistantVersionIdAndRoleType(
                             assistantVersionId, AssistantAgentBinding.RoleType.PRIMARY)
@@ -807,6 +806,8 @@ public class ExecutionBridge {
                     .map(AgentProfileVersion::getApprovalRequestTtlSeconds)
                     .map(Integer::longValue)
                     .orElse(null);
+                    */
+            return null; // TODO: re-enable when the profile TTL is implemented
         } catch (Exception e) {
             log.warn("Failed to resolve approval-request TTL for conv {}: {}",
                     conversationId, e.getMessage());
