@@ -5,13 +5,13 @@
     xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
-    <changeSet id="capability_tree" author="myrmec">
-        <createTable tableName="capability_tree">
+    <changeSet id="capability_group" author="myrmec">
+        <createTable tableName="capability_groups">
             <column name="id" type="varchar(50)">
                 <constraints primaryKey="true" nullable="false" />
             </column>
             <column name="parent_id" type="varchar(50)">
-                <constraints nullable="true" foreignKeyName="fk_capability_tree_parent" references="capability_tree(id)" />
+                <constraints nullable="true" foreignKeyName="fk_capability_group_parent" references="capability_groups(id)" />
             </column>
             <column name="display_name" type="varchar(100)">
                 <constraints nullable="false" />
@@ -41,7 +41,7 @@
             <column name="capability_key" type="varchar(100)">
                 <constraints nullable="false" />
             </column>
-            <column name="capability_tree_id" type="varchar(50)">
+            <column name="capability_group_id" type="varchar(50)">
                 <constraints nullable="false" />
             </column>
         </createTable>

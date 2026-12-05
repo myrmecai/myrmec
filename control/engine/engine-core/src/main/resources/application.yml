@@ -51,6 +51,11 @@ myrmec:
   # Optional test-data seeding (providers, models, profiles, assistant).
   # Enabled only when MYRMEC_LOAD_TEST_DATA=true.
   load-test-data: ${MYRMEC_LOAD_TEST_DATA:false}
+  # Internal system-tools testing surface (unprotected REST endpoints for
+  # exercising engine capabilities like capability translation). Off by
+  # default; enable only in dev/e2e with MYRMEC_SYSTEM_TOOLS_ENABLED=true.
+  system-tools:
+    enabled: ${MYRMEC_SYSTEM_TOOLS_ENABLED:false}
   # CORS configuration. Default allows all localhost / 127.0.0.1 ports for
   # local VS Code plugin webviews. Override with explicit origins or "*".
   cors:
@@ -101,8 +106,3 @@ springdoc:
     tags-sorter: alpha
     operations-sorter: alpha
 
-# Logging
-logging:
-  level:
-    ai.myrmec: DEBUG
-    org.springframework.security: DEBUG

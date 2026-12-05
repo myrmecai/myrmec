@@ -10,8 +10,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Junction row linking a capability key to a capability-tree node. A single
- * capability may be mapped to many tree nodes (and vice versa).
+ * Junction row linking a capability key to a capability group node. A single
+ * capability may be mapped to many group nodes (and vice versa).
  */
 @Entity
 @Table(name = "capability_mappings")

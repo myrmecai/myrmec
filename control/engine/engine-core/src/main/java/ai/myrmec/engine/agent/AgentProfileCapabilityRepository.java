@@ -47,4 +47,18 @@ public interface AgentProfileCapabilityRepository
     long countByVersionIdAndCapabilityKey(
             @Param("versionId") UUID versionId,
             @Param("capabilityKey") String capabilityKey);
+
+    /**
+     * The owning profile ids whose published version carries the given
+     * capability key — the runtime lookup that maps a capability to the
+     * profile(s) configured to serve it.
+     */
+    @Query("""
+            SELECT v.profileId
+            FROM AgentProfileCapability apc
+            JOIN AgentProfileVersion v ON v.id = apc.id.profileVersionId
+            WHERE apc.id.capabilityKey = :capabilityKey
+              AND v.status = ai.myrmec.engine.agent.AgentProfileVersion.Status.PUBLISHED
+            """)
+    List<UUID> findPublishedProfileIdsByCapabilityKey(@Param("capabilityKey") String capabilityKey);
 }

@@ -21,12 +21,13 @@ import ai.myrmec.engine.harness.runtime.inference.InferenceMessage;
  * implicit in the turn).</p>
  */
 public record ExecutionStartPayload(
+		Long turn,
         Input input,        // null for orchestration (assignment installed at session.open)
         Instant deadline,
         Resume resume) {    // non-null when resuming a paused turn (ask answer / approval decision)
 
     public record Input(
-            List<InferenceMessage> messages,   // reuse the legacy §5.3 message record — same shape
+            List<InferenceMessage> messages,   // V2 wire rows (SDK inferenceMessageSchema)
             List<PinnedMessage> pins) {         // nullable: engine-pinned rows injected every call
 
         public record PinnedMessage(String messageId, String content, String label) {}
@@ -37,7 +38,7 @@ public record ExecutionStartPayload(
      *  (ask) rides; {@code turn} is the paused turn, {@code digest} binds the
      *  resume to the pending action/question. */
     public record Resume(
-            Integer turn,
+            Long turn,
             String decision,
             String message,
             AskAnswer answer,

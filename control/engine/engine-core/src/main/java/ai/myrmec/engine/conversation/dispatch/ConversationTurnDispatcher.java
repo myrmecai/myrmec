@@ -559,7 +559,7 @@ public class ConversationTurnDispatcher {
             @SuppressWarnings("unchecked")
             List<InferenceMessage> messages = input.get("messages") instanceof List<?> list
                     ? (List<InferenceMessage>) list : List.of();
-            return new ExecutionStartPayload(
+            return new ExecutionStartPayload(sequenceNo,
                     new ExecutionStartPayload.Input(messages, null),
                     Instant.now().plusSeconds(DEFAULT_TIMEOUT_SECONDS),
                     null);

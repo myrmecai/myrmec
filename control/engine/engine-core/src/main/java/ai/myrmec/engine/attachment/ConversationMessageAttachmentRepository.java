@@ -23,4 +23,13 @@ public interface ConversationMessageAttachmentRepository
     List<ConversationMessageAttachment>
             findByConversationIdAndMessageIdIsNullAndScanStatusOrderByCreatedAtAsc(
                     UUID conversationId, AttachmentScanStatus scanStatus);
+
+    /**
+     * Every attachment in the given scan status for a conversation, in bind
+     * order — the agent list endpoint's catalog source (CLEAN only; quarantined
+     * rows are never exposed to an agent).
+     */
+    List<ConversationMessageAttachment>
+            findByConversationIdAndScanStatusOrderByCreatedAtAsc(
+                    UUID conversationId, AttachmentScanStatus scanStatus);
 }

@@ -3,7 +3,7 @@
 
 package ai.myrmec.engine.workflow;
 
-import ai.myrmec.engine._controllers.websocket.HostChannelWebSocketHandler;
+import ai.myrmec.engine._controllers.runtime.websocket.HostChannelWebSocketHandler;
 import ai.myrmec.engine.agent.*;
 import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
 import lombok.RequiredArgsConstructor;

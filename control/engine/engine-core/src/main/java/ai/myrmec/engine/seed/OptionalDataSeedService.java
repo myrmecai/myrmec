@@ -117,6 +117,7 @@ public class OptionalDataSeedService {
     private final AssistantVersionService assistantVersionService;
     private final HarnessRepository harnessRepository;
     private final HarnessAgentBindingRepository harnessAgentBindingRepository;
+    private final ai.myrmec.engine.harness.HarnessCommandPolicyService harnessCommandPolicyService;
     private final SecretService secretService;
     private final SecretRepository secretRepository;
     private final ConnectionConfigService connectionConfigService;
@@ -211,6 +212,19 @@ public class OptionalDataSeedService {
 
         assistantVersionService.publish(assistant.getId(), null);
         log.info("Published seeded assistant {} with frozen harness bindings", assistant.getId());
+
+        // Best-effort: generate + persist the harness command policy from the
+        // now-frozen bindings. The LLM (ollama) may not be reachable at boot;
+        // on failure the policy is simply deferred and can be generated later
+        // via POST /admin/harnesses/{id}/command-policy.
+        try {
+            Map<String, Object> policy = harnessCommandPolicyService.generate(harness.getId());
+            harnessCommandPolicyService.persist(harness.getId(), policy);
+            log.info("Generated command policy for seeded harness {}", harness.getId());
+        } catch (Exception e) {
+            log.warn("Command-policy generation deferred for seeded harness {}: {}",
+                    harness.getId(), e.getMessage());
+        }
     }
 
     /** Load the assistant seed. */
@@ -464,6 +478,7 @@ public class OptionalDataSeedService {
                 agentProfileVersionService.publishInitial(
                         profile.getId(),
                         seed.capabilities(),
+                        seed.capabilityGroups(),
                         new LinkedHashSet<>(seed.toolCodes() == null ? List.of() : seed.toolCodes()),
                         seed.systemPrompt(),
                         seed.defaultModel(),

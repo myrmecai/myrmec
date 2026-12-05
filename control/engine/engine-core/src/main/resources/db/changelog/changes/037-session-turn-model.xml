@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        037: the session-level conversation turn model.
+
+        The conversation path drops per-turn SessionExecution rows
+        entirely; the session row itself carries the turn state:
+
+          in_flight_count      dispatched turns pending with the
+                               agent (0 = send execution.start,
+                               >=1 = accumulate/steer); reset to 0
+                               on the agent's terminal frame
+          pending_message_id   the pending user-action row's
+                               conversation_messages.id (null =
+                               nothing pending)
+          pending_user_action  APPROVAL | INPUT (extensible); null
+                               iff pending_message_id is null
+          last_terminal_turn   idempotency: a terminal frame with
+                               turn <= last is a replay (idempotent
+                               ack, no side effects); turn > last
+                               applies (reset count, run bridges)
+
+        Phase derivation (no extra column):
+          count == 0 && pending == null  -> IDLE
+          count >= 1 && pending == null  -> RUNNING
+          pending != null                -> PAUSED (awaiting user action)
+
+        harness_run gets NO new columns: message_sequence_no is the
+        run-scoped turn counter (atomic increment in the repository)
+        and current_session_id doubles as the resumeOf source (read
+        before overwrite in startNewSession).
+    -->
+    <changeSet id="037-session-turn-model" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="sessions" columnName="in_flight_count"/>
+            </not>
+        </preConditions>
+
+        <addColumn tableName="sessions">
+            <column name="in_flight_count"
+                    type="int"
+                    defaultValueNumeric="0"
+                    remarks="Dispatched turns pending with the agent; 0 = send execution.start, >=1 = accumulate (steer later); reset on terminal">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pending_message_id"
+                    type="uuid"
+                    remarks="The pending user-action row's conversation_messages.id; null = nothing pending">
+                <constraints nullable="true"/>
+            </column>
+            <column name="pending_user_action"
+                    type="varchar(20)"
+                    remarks="APPROVAL | INPUT (extensible); null iff pending_message_id is null">
+                <constraints nullable="true"/>
+            </column>
+            <column name="last_terminal_turn"
+                    type="int"
+                    remarks="Idempotency: last termina turn">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

@@ -360,5 +360,22 @@
     "capabilities": [
       "hr.policy.lookup"
     ]
+  },
+  {
+    "id": "myrmec",
+    "parentId": null,
+    "displayName": "Myrmec Capabilities",
+    "description": "Engine-internal Myrmec platform capabilities.",
+    "active": true
+  },
+  {
+    "id": "myrmec.translation",
+    "parentId": "myrmec",
+    "displayName": "Capability Translation",
+    "description": "Capability-to-command translation.",
+    "active": true,
+    "capabilities": [
+      "myrmec.capability.translation"
+    ]
   }
 ]

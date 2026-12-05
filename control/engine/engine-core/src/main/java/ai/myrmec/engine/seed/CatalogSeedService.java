@@ -3,12 +3,12 @@
 package ai.myrmec.engine.seed;
 
 import ai.myrmec.engine.agent.Capability;
+import ai.myrmec.engine.agent.CapabilityGroup;
+import ai.myrmec.engine.agent.CapabilityGroupRepository;
 import ai.myrmec.engine.agent.CapabilityMapping;
 import ai.myrmec.engine.agent.CapabilityMappingId;
 import ai.myrmec.engine.agent.CapabilityMappingRepository;
 import ai.myrmec.engine.agent.CapabilityRepository;
-import ai.myrmec.engine.agent.CapabilityTree;
-import ai.myrmec.engine.agent.CapabilityTreeRepository;
 import ai.myrmec.engine.group.Group;
 import ai.myrmec.engine.group.GroupRepository;
 import ai.myrmec.engine.model.ModelCapability;
@@ -52,7 +52,7 @@ public class CatalogSeedService {
     private static final String BASE = "seed-data/required/";
 
     private final CapabilityRepository capabilityRepository;
-    private final CapabilityTreeRepository capabilityTreeRepository;
+    private final CapabilityGroupRepository capabilityGroupRepository;
     private final CapabilityMappingRepository capabilityMappingRepository;
     private final ModelCapabilityRepository modelCapabilityRepository;
     private final SystemSettingRepository systemSettingRepository;
@@ -76,7 +76,7 @@ public class CatalogSeedService {
     @Transactional
     public void seedRequired() {
         seedCapabilities();
-        seedCapabilityTreeAndMappings();
+        seedCapabilityGroupsAndMappings();
         seedModelCapabilities();
         seedSystemSettings();
         seedOrgGroups();
@@ -103,25 +103,25 @@ public class CatalogSeedService {
     }
 
     /**
-     * Capability tree (capability_tree) plus its inline mappings
-     * (capability_mappings). Tree nodes carry their capability keys; roots have
+     * Capability groups (capability_groups) plus their inline mappings
+     * (capability_mappings). Group nodes carry their capability keys; roots have
      * none.
      */
     @Transactional
-    public void seedCapabilityTreeAndMappings() {
-        List<CapabilityTreeSeed> nodes =
-                readList("agent-capabilities/capability-tree.json", CapabilityTreeSeed.class);
+    public void seedCapabilityGroupsAndMappings() {
+        List<CapabilityGroupSeed> nodes =
+                readList("agent-capabilities/capability-group.json", CapabilityGroupSeed.class);
 
-        // Pass 1: upsert tree nodes (roots first, then children).
+        // Pass 1: upsert group nodes (roots first, then children).
         nodes.stream()
                 .filter(n -> n.parentId() == null)
-                .forEach(this::upsertTree);
+                .forEach(this::upsertGroup);
         nodes.stream()
                 .filter(n -> n.parentId() != null)
-                .forEach(this::upsertTree);
+                .forEach(this::upsertGroup);
 
         // Pass 2: upsert capability mappings from each node's inline capabilities.
-        for (CapabilityTreeSeed node : nodes) {
+        for (CapabilityGroupSeed node : nodes) {
             if (node.capabilities() == null) {
                 continue;
             }
@@ -134,25 +134,25 @@ public class CatalogSeedService {
                 }
             }
         }
-        log.info("Seeded capability tree and mappings");
+        log.info("Seeded capability groups and mappings");
     }
 
-    private void upsertTree(CapabilityTreeSeed seed) {
-        CapabilityTree existing = capabilityTreeRepository.findById(seed.id()).orElse(null);
+    private void upsertGroup(CapabilityGroupSeed seed) {
+        CapabilityGroup existing = capabilityGroupRepository.findById(seed.id()).orElse(null);
         if (existing == null) {
-            CapabilityTree node = new CapabilityTree();
+            CapabilityGroup node = new CapabilityGroup();
             node.setId(seed.id());
             node.setParentId(seed.parentId());
             node.setDisplayName(seed.displayName());
             node.setDescription(seed.description());
             node.setActive(seed.active());
-            capabilityTreeRepository.save(node);
+            capabilityGroupRepository.save(node);
         } else {
             existing.setParentId(seed.parentId());
             existing.setDisplayName(seed.displayName());
             existing.setDescription(seed.description());
             existing.setActive(seed.active());
-            capabilityTreeRepository.save(existing);
+            capabilityGroupRepository.save(existing);
         }
     }
 

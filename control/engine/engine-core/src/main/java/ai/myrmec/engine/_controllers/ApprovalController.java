@@ -147,17 +147,10 @@ public class ApprovalController {
                     "No view access on the approval's Team");
         }
 
-        ConversationService.ApprovalDecisionResult result =
-                conversationService.submitApprovalDecision(
-                        conversationId, message.getId(), userId,
-                        ConversationMessage.ApprovalStatus.valueOf(decision), comment);
-
-        // Best-effort push to agent WebSocket
-        try {
-            approvalDecisionDispatcher.dispatch(conversationId, result);
-        } catch (Exception e) {
-            log.warn("approval.decision dispatch threw for conv {} msg {}: {}",
-                    conversationId, message.getId(), e.getMessage(), e);
-        }
+        // Decide + resume atomically (persist + push execution.start.resume in
+        // one transaction). A closed/missing session is a 409.
+        approvalDecisionDispatcher.decide(
+                conversationId, message.getId(), userId,
+                ConversationMessage.ApprovalStatus.valueOf(decision), comment);
     }
 }

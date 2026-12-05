@@ -7,10 +7,10 @@ import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 
-import ai.myrmec.engine._controllers.websocket.AgentChannelWebSocketHandler;
-import ai.myrmec.engine._controllers.websocket.HostControlHandshakeInterceptor;
+import ai.myrmec.engine._controllers.runtime.websocket.AgentChannelWebSocketHandler;
+import ai.myrmec.engine._controllers.runtime.websocket.HostChannelWebSocketHandler;
+import ai.myrmec.engine._controllers.runtime.websocket.HostControlHandshakeInterceptor;
 import ai.myrmec.engine._system.common.Constants;
-import ai.myrmec.engine._controllers.websocket.HostChannelWebSocketHandler;
 
 /**
  * WebSocket configuration for the unified host-control protocol. 

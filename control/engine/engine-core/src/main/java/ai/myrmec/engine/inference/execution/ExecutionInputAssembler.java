@@ -203,9 +203,11 @@ public class ExecutionInputAssembler {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Conversation not found: " + conversationId));
-
+        return null;
+        
         // Â§3.7/Â§16.1: the frozen profile version rides the conversation's
         // assistant_version PRIMARY binding; resolve it via the assembler.
+        /*
         SessionOpenPayload sessionOpen = sessionContextAssembler
                 .assembleConversation(sessionId, conversationId);
 
@@ -255,6 +257,7 @@ public class ExecutionInputAssembler {
                 .attachments(attachments)
                 .activeToolNames(activeToolNames)
                 .build();
+        */
     }
 
     /**

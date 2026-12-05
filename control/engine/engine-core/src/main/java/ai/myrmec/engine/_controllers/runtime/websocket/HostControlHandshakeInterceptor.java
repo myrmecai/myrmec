@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Myrmec Authors
-package ai.myrmec.engine._controllers.websocket;
+package ai.myrmec.engine._controllers.runtime.websocket;
 
 import ai.myrmec.engine._system.security.JwtTokenProvider;
 import ai.myrmec.engine.agent.AgentHost;

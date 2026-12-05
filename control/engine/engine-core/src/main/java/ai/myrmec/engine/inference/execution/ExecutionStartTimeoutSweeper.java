@@ -2,7 +2,7 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference.execution;
 
-import ai.myrmec.engine._controllers.websocket.HostChannelWebSocketHandler;
+import ai.myrmec.engine._controllers.runtime.websocket.HostChannelWebSocketHandler;
 import ai.myrmec.engine._protocol.payload.SessionCloseReason;
 import ai.myrmec.engine.harness.runtime.execution.ExecutionRegistry;
 import ai.myrmec.engine.harness.runtime.execution.SessionExecution;

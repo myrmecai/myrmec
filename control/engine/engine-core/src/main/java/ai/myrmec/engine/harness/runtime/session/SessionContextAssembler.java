@@ -23,19 +23,18 @@ import ai.myrmec.engine._protocol.payload.SessionOpenPayload;
 import ai.myrmec.engine._system.common.Constants;
 import ai.myrmec.engine._system.common.DomainConstants.EntityStatus;
 import ai.myrmec.engine._system.common.DomainConstants.Scope;
+import ai.myrmec.engine._system.exception.BadRequestException;
 import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
+import ai.myrmec.engine.agent.AgentProfile;
 import ai.myrmec.engine.agent.AgentProfileRepository;
 import ai.myrmec.engine.agent.AgentProfileVersion;
 import ai.myrmec.engine.agent.AgentProfileVersionRepository;
 import ai.myrmec.engine.agent.AgentProfileVersionService;
-import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationRepository;
 import ai.myrmec.engine.harness.AgentRoleType;
 import ai.myrmec.engine.harness.HarnessAgentBinding;
 import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
 import ai.myrmec.engine.harness.runtime.context.InstructionAssetVersionResolver;
-import ai.myrmec.engine.harness.runtime.run.HarnessRun;
 import ai.myrmec.engine.inference.security.CredentialEnvelopeService;
 import ai.myrmec.engine.knowledge.KnowledgeSource;
 import ai.myrmec.engine.knowledge.KnowledgeSourceRepository;
@@ -51,12 +50,27 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Session context assembler (§6.1).
+ * Session context assembler (§6.1) — the single source of truth for
+ * {@link SessionOpenPayload} building, driven by
+ * {@code HarnessRunService}.
  *
- * <p>Builds a {@link SessionOpenPayload} for a conversation bind or workflow
- * execution assignment. Resolves model, workspace, tool catalog, and
- * knowledge-source handles. Creates a {@link Session} row with pinned
- * context.</p>
+ * <p>Two stages:</p>
+ * <ol>
+ *   <li>{@link #buildInitialPayload(UUID, UUID, String, String, SessionOpenPayload.Task)}
+ *       — the host-independent snapshot resolved from a harness's frozen
+ *       agent bindings at run-creation time: the full multi-agent ensemble
+ *       (PRIMARY + SUB_AGENT), workspace, and service-type-aware policy.
+ *       The channel offer and credentials are left empty.</li>
+ *   <li>{@link #completePayload(UUID, AgentHostInstance, SessionOpenPayload)}
+ *       — the host-instance-bound completion on {@code session.accept}:
+ *       the GATEWAY-mode gate (§13 item 3), the run's context pins
+ *       persisted onto the session row, the dedicated-channel offer, and
+ *       the sealed per-model + workspace credentials.</li>
+ * </ol>
+ *
+ * <p>Also carries the session-utility surface (active knowledge-source
+ * resolution, session lookup/close by ref, pin checks) used by the
+ * conversation and retrieval services.</p>
  */
 @Slf4j
 @Service
@@ -76,8 +90,8 @@ public class SessionContextAssembler {
     private final CredentialEnvelopeService credentialEnvelopeService;
     private final ChannelTokenService channelTokenService;
     private final AgentProfileVersionRepository agentProfileVersionRepository;
-    private final HarnessAgentBindingRepository HarnessAgentBindingRepository;
-    private final ConversationRepository conversationRepository;
+    private final HarnessAgentBindingRepository harnessAgentBindingRepository;
+    private final ai.myrmec.engine.harness.HarnessCommandPolicyService harnessCommandPolicyService;
     private final ObjectMapper objectMapper;
     private final ai.myrmec.engine.node.NodeRegistryService nodeRegistryService;
 
@@ -111,8 +125,7 @@ public class SessionContextAssembler {
 
     /**
      * §7.3 (Wave 6, A4): the host-enforced execution timeout shipped on
-     * session.open. The step's declared timeoutSeconds (or the 300s platform
-     * default) is threaded by the caller when known; 0 = unset → null.
+     * session.open. 0 = unset → null on the wire.
      */
     @Value("${myrmec.session.policy.execution-timeout-seconds:0}")
     private int policyExecutionTimeoutSeconds;
@@ -158,98 +171,82 @@ public class SessionContextAssembler {
         return new SessionOpenPayload.Policy.HoldPolicy(true, 600, "RESUME");
     }
 
+    // ------------------------------------------------------------------
+    // Stage 1: host-independent snapshot built at run-creation time
+    // ------------------------------------------------------------------
+
     /**
-     * Assemble the V2 {@code session.open} payload for a CONVERSATION session,
-     * building the full multi-model ensemble from the conversation's frozen
-     * {@code assistant_agent_bindings} (keyed to {@code assistant_version_id}).
+     * Build the host-independent {@link SessionOpenPayload} snapshot from a
+     * harness's frozen agent bindings. Resolves the full multi-agent ensemble
+     * (PRIMARY + SUB_AGENT), workspace, and the service-type-aware policy.
+     * The per-instance pieces — the channel offer and sealed credentials —
+     * are left null/empty and attached later by
+     * {@link #completePayload(UUID, AgentHostInstance, SessionOpenPayload)}.
      *
-     * <p>The conversation carries {@code assistant_version_id}; its bindings
-     * were frozen at publish (including {@code agent_profile_version_id}), so
-     * this is a pure read — no "latest published" re-resolution, hence no
-     * drift. The PRIMARY binding becomes {@code profile.primaryModel} and each
-     * SUB_AGENT binding becomes a {@code profile.subagents[]} entry.</p>
+     * @param harnessId   the published harness whose bindings drive the ensemble
+     * @param teamId      the team the run serves
+     * @param serviceType "CONVERSATION" or "WORKFLOW"
+     * @param ref         conversation id / workflow request id (nullable)
+     * @param task        workflow task block, or null for CONVERSATION
      */
-    @Transactional
-    public SessionOpenPayload assembleConversation(UUID sessionId, UUID conversationId) {
-        Session session = sessionRepository.findById(sessionId)
-                .orElseThrow(() -> new IllegalArgumentException("Session not found: " + sessionId));
-        Conversation conversation = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> new IllegalArgumentException("Conversation not found: " + conversationId));
-
-        UUID assistantVersionId = conversation.getAssistantVersionId();
-        if (assistantVersionId == null) {
-            throw new IllegalArgumentException("Conversation has no assistant version to resolve bindings");
+    @Transactional(readOnly = true)
+    public SessionOpenPayload buildInitialPayload(UUID harnessId, UUID teamId, String serviceType, String ref,
+            SessionOpenPayload.Task task) {
+        List<HarnessAgentBinding> bindings = harnessAgentBindingRepository
+                .findByHarnessIdOrderByRoleTypeAsc(harnessId);
+        if (bindings.isEmpty()) {
+            throw new BadRequestException("Harness " + harnessId + " has no agent bindings");
         }
-        List<HarnessAgentBinding> bindings = HarnessAgentBindingRepository
-                .findByHarnessIdOrderByRoleTypeAsc(assistantVersionId);
-
-        Ensemble ensemble = buildEnsemble(bindings, conversation.getTeamId());
-
-        session.setContextPins(ensemble.contextPins());
-        sessionRepository.save(session);
-
+        Ensemble ensemble = buildEnsemble(bindings, teamId);
         return new SessionOpenPayload(
-                "CONVERSATION",
-                conversation.getTeamId(),
-                conversationId.toString(),
-                null,
-                null,
+                serviceType,
+                teamId,
+                ref,
+                null,        // labels
+                null,        // resumeOf
                 ensemble.profile(),
-                resolveWorkspace(conversation.getTeamId()),
-                resolveConversationPolicy(ensemble),
-                null,
-                channelOffer(session),
-                sealEnsembleCredentials(session, ensemble));
+                resolveWorkspace(teamId),
+                resolvePolicy(serviceType, ensemble, harnessId),
+                task,
+                null,        // channel — filled on accept
+                List.of());  // credentials — filled on accept
     }
 
+    // ------------------------------------------------------------------
+    // Stage 2: host-instance-bound completion on session.accept
+    // ------------------------------------------------------------------
+
     /**
-     * Assemble the V2 {@code session.open} payload for a WORKFLOW (single-profile)
-     * session. Workflow binds a single {@code agent_profile_id} (its own
-     * bindings structure is the follow-up); for now this resolves the profile's
-     * published version directly and ships the orchestration {@code task} via
-     * the caller-installed assignment.
+     * Complete the stored snapshot for the host instance that accepted the
+     * session's offer: applies the GATEWAY-mode gate (§13 item 3), persists
+     * the run's context pins onto the session row (active knowledge sources,
+     * instruction assets, the pinned profile version — the input to
+     * {@link #isKnowledgeSourcePinned}), mints the dedicated-channel offer,
+     * and seals the per-model + workspace credentials for the accepting
+     * instance.
+     *
+     * @param sessionId    the accepted session
+     * @param hostInstance the instance that committed a slot for the session
+     * @param snapshot     the run's stored initial payload
      */
     @Transactional
-    public SessionOpenPayload assembleWorkflow(UUID sessionId, HarnessRun harnessRun) {
+    public SessionOpenPayload completePayload(UUID sessionId, AgentHostInstance hostInstance,
+            SessionOpenPayload snapshot) {
         Session session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new IllegalArgumentException("Session not found: " + sessionId));
-/*
-        AgentProfile profile = agentProfileRepository.findById(agentProfileId)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Agent profile not found: " + agentProfileId));
-        AgentProfileVersion version = agentProfileVersionService.requirePublished(agentProfileId);
-
-        ResolvedContext ctx = resolveContext(profile, version, teamId);
-        session.setContextPins(ctx.contextPins());
+        requireDispatchableModelAccessMode(session);
+        session.setContextPins(contextPinsOf(session.getTeamId(), snapshot.profile().versionId()));
         sessionRepository.save(session);
-
-        SessionOpenPayload.AgentProfile profileBlock = new SessionOpenPayload.AgentProfile(
-                version.getId(),
-                profile.getName(),
-                version.getSystemPrompt(),
-                "default",
-                Map.of("default", ctx.modelSpec()),
-                ctx.toolGrants(),
-                List.of(),
-                List.of(),
-                ctx.kbHandles(),
-                null);
-
+        // resumeOf is authoritative on the session row (stamped by
+        // startNewSession's migrate); fall back to the snapshot for sessions
+        // minted before the column landed.
+        UUID resumeOf = session.getResumeOf() != null ? session.getResumeOf() : snapshot.resumeOf();
         return new SessionOpenPayload(
-                sessionId,
-                "WORKFLOW",
-                teamId,
-                refId == null ? null : refId.toString(),
-                null,
-                null,
-                profileBlock,
-                resolveWorkspace(teamId),
-                resolveWorkflowPolicy(version, ctx, stepTimeoutSeconds, stepMaxIterations),
-                task,
-                channelOffer(session),
-                requireDispatchableThenSeal(session, ctx));
-                */
-		return null;
+                snapshot.kind(), snapshot.teamId(), snapshot.ref(), snapshot.labels(),
+                resumeOf, snapshot.profile(), snapshot.workspace(), snapshot.policy(),
+                snapshot.task(),
+                channelOffer(sessionId, hostInstance.getId()),
+                sealCredentials(session, hostInstance, credentialRefsOf(snapshot)));
     }
 
     /**
@@ -259,7 +256,7 @@ public class SessionContextAssembler {
      * configured endpoint + a serving host instance are still required
      * (an offer with no dialable endpoint would strand the session).
      */
-    private SessionOpenPayload.ChannelOffer channelOffer(Session session) {
+    private SessionOpenPayload.ChannelOffer channelOffer(UUID sessionId, UUID hostInstanceId) {
         String endpoint = channelEndpoint;
         if (endpoint == null || endpoint.isBlank()) {
             // Fall back to this replica's own address (host:port) so the
@@ -268,44 +265,26 @@ public class SessionContextAssembler {
             String self = nodeRegistryService.getSelfAddress();
             if (self == null || self.isBlank()) {
                 log.debug("Channel offer skipped for session {} (no endpoint or node address)",
-                        session.getId());
+                        sessionId);
                 return null;
             }
             endpoint = self;
         }
-        String token = channelTokenService.mint(session.getId(), session.getHostInstanceId());
+        String token = channelTokenService.mint(sessionId, hostInstanceId);
         String scheme = "ws".equalsIgnoreCase(channelScheme) ? "ws" : "wss";
         // WebSocketConfig registers the channel handler at
         // /api/v1/agent/ws (the same HOST_JWT handshake
-        // interceptor as the control socket); the offer must point at the
-        // REAL route or the dial lands on the security chain (403).
+        // interceptor as the control socket); the offer must point at
+        // the REAL route or the dial lands on the security chain (403).
         String wsEndpoint = scheme + "://" + endpoint + Constants.SESSION_CHANNEL_ENDPOINT;
-        log.debug("Channel offer minted for session {} (endpoint {})",
-                session.getId(), wsEndpoint);
+        log.debug("Channel offer minted for session {} (endpoint {})", sessionId, wsEndpoint);
         return new SessionOpenPayload.ChannelOffer(wsEndpoint, token);
     }
 
     /**
-     * Intermediate context bundle for the single-profile (workflow) path.
-     * Carries the resolved V2 building blocks plus the raw plaintexts that
-     * must be sealed then dropped.
-     */
-    private record ResolvedContext(
-            SessionOpenPayload.ModelSpec modelSpec,
-            List<SessionOpenPayload.ToolGrant> toolGrants,
-            List<SessionOpenPayload.KnowledgeSourceHandle> kbHandles,
-            Map<String, Object> contextPins,
-            Map<String, SessionOpenPayload.Policy.CommandTemplate> commandTemplates,
-            String requiredIsolation,
-            /** Raw plaintexts read from the secret store — sealed then dropped (design §10). */
-            String modelApiKey,
-            String workspaceRepoToken) {
-    }
-
-    /**
-     * Intermediate bundle for the multi-model (conversation) path: the fully
-     * built V2 {@code profile} block plus the per-model credential refs that
-     * must be sealed, and the resolved command templates + isolation.
+     * Intermediate bundle for the multi-model ensemble path: the fully built
+     * V2 {@code profile} block plus the per-model credential refs that must
+     * be sealed, and the resolved command templates + isolation.
      */
     private record Ensemble(
             SessionOpenPayload.AgentProfile profile,
@@ -315,54 +294,16 @@ public class SessionContextAssembler {
             Map<String, String> credentialRefToApiKey) {
     }
 
-    private ResolvedContext resolveContext(HarnessRun harnessRun) {
-    	/*
-        String modelApiKey = modelService.getApiKey(version.getDefaultModel());
-        SessionOpenPayload.ModelSpec modelSpec = resolveModelSpec(version.getDefaultModel(), modelApiKey);
-
-        String workspaceRepoToken = resolveWorkspaceToken(teamId);
-        List<SessionOpenPayload.ToolGrant> tools = resolveToolGrants(version, teamId);
-
-        List<KnowledgeSource> activeSources = resolveActiveKnowledgeSources(teamId);
-        List<SessionOpenPayload.KnowledgeSourceHandle> kbHandles = activeSources.stream()
-                .map(s -> new SessionOpenPayload.KnowledgeSourceHandle(
-                        s.getId(), s.getName(), s.getDescription()))
-                .toList();
-
-        Map<String, Object> contextPins = new HashMap<>();
-        List<String> sourceIds = activeSources.stream()
-                .map(KnowledgeSource::getId)
-                .map(UUID::toString)
-                .toList();
-        contextPins.put("knowledgeSourceIds", sourceIds);
-        List<UUID> instructionVersionIds = instructionAssetVersionResolver
-                .resolveActiveVersionIdsForTeam(teamId);
-        contextPins.put("instructionAssetVersionIds",
-                instructionVersionIds.stream().map(UUID::toString).toList());
-
-        Map<String, SessionOpenPayload.Policy.CommandTemplate> commandTemplates =
-                resolveCommandTemplates(version, Set.of());
-
-        return new ResolvedContext(modelSpec, tools, kbHandles, contextPins,
-                commandTemplates,
-                version.getRequiredIsolation() == null
-                        ? "TRUSTED_PROCESS" : version.getRequiredIsolation().name(),
-                modelApiKey, workspaceRepoToken);
-                */
-    			return null;
-    }
-
     /**
-     * Build the full multi-model ensemble for a conversation from its frozen
-     * {@code assistant_agent_bindings}. PRIMARY → {@code profile.primaryModel} +
-     * a {@code models} map entry; each SUB_AGENT → a {@code subagents[]} entry.
+     * Build the full multi-model ensemble from a harness's frozen agent
+     * bindings. PRIMARY → {@code profile.primaryModel} + a {@code models}
+     * map entry; each SUB_AGENT → a {@code subagents[]} entry.
      */
     private Ensemble buildEnsemble(List<HarnessAgentBinding> bindings, UUID teamId) {
         HarnessAgentBinding primary = bindings.stream()
                 .filter(b -> b.getRoleType() == AgentRoleType.PRIMARY)
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Assistant version has no PRIMARY agent binding"));
+                .orElseThrow(() -> new BadRequestException("Harness has no PRIMARY agent binding"));
 
         Map<String, SessionOpenPayload.ModelSpec> models = new LinkedHashMap<>();
         Map<String, String> credentialRefToApiKey = new LinkedHashMap<>();
@@ -414,9 +355,10 @@ public class SessionContextAssembler {
                         s.getId(), s.getName(), s.getDescription()))
                 .toList();
 
+        AgentProfile profileRow = agentProfileRepository.findById(primary.getAgentProfileId()).orElse(null);
         SessionOpenPayload.AgentProfile profile = new SessionOpenPayload.AgentProfile(
                 primaryVersion.getId(),
-                null,
+                profileRow != null ? profileRow.getName() : null,
                 systemPrompt,
                 primaryModelCode,
                 models,
@@ -426,34 +368,20 @@ public class SessionContextAssembler {
                 kbHandles,
                 null);
 
-        Map<String, Object> contextPins = new HashMap<>();
-        contextPins.put("knowledgeSourceIds",
-                activeSources.stream().map(s -> s.getId().toString()).toList());
-        contextPins.put("instructionAssetVersionIds",
-                instructionAssetVersionResolver.resolveActiveVersionIdsForTeam(teamId)
-                        .stream().map(UUID::toString).toList());
-        contextPins.put("agentProfileVersionId", primaryVersion.getId().toString());
-
         Map<String, SessionOpenPayload.Policy.CommandTemplate> commandTemplates =
                 resolveCommandTemplates(primaryVersion, referencedTemplates);
 
-        return new Ensemble(profile, contextPins, commandTemplates,
+        return new Ensemble(profile, contextPinsOf(teamId, primaryVersion.getId()), commandTemplates,
                 primaryVersion.getRequiredIsolation() == null
                         ? "TRUSTED_PROCESS" : primaryVersion.getRequiredIsolation().name(),
                 credentialRefToApiKey);
     }
 
     /**
-     * Mode gate (§13 item 3) then seal: rejects the dispatch for a
-     * GATEWAY-mode host before any credential sealing happens.
+     * Unified policy: budget + command templates + isolation + capture +
+     * hold (the 3-field wire hold policy only for WORKFLOW sessions).
      */
-    private List<SessionCredential> requireDispatchableThenSeal(Session session, ResolvedContext ctx) {
-        requireDispatchableModelAccessMode(session);
-        return sealCredentials(session.getId(), ctx);
-    }
-
-    /** Conversation policy: budget + command templates + isolation + capture + hold. */
-    private SessionOpenPayload.Policy resolveConversationPolicy(Ensemble ensemble) {
+    private SessionOpenPayload.Policy resolvePolicy(String serviceType, Ensemble ensemble, UUID harnessId) {
         return new SessionOpenPayload.Policy(
                 new SessionOpenPayload.Policy.Budget(null, null, null,
                         policyMaxIterations > 0 ? policyMaxIterations : null,
@@ -462,42 +390,83 @@ public class SessionContextAssembler {
                 ensemble.commandTemplates(),
                 ensemble.requiredIsolation(),
                 new SessionOpenPayload.Policy.CaptureSpec(captureLevel, captureMaxBytes),
-                null);
+                holdPolicy(serviceType),
+                commandPolicy(harnessId));
     }
 
-    /** Workflow policy: same shape, plus the step's declared timeout/iterations. */
-    private SessionOpenPayload.Policy resolveWorkflowPolicy(
-            AgentProfileVersion version, ResolvedContext ctx,
-            int stepTimeoutSeconds, Integer stepMaxIterations) {
-        Integer timeout = stepTimeoutSeconds > 0 ? stepTimeoutSeconds : null;
-        Integer maxIter = stepMaxIterations != null && stepMaxIterations > 0
-                ? stepMaxIterations
-                : (policyMaxIterations > 0 ? policyMaxIterations : null);
-        return new SessionOpenPayload.Policy(
-                new SessionOpenPayload.Policy.Budget(null, null, null, maxIter, timeout, "FAIL"),
-                ctx.commandTemplates(),
-                ctx.requiredIsolation(),
-                new SessionOpenPayload.Policy.CaptureSpec(captureLevel, captureMaxBytes),
-                holdPolicy("WORKFLOW"));
+    /**
+     * The harness's generated command policy (camelCase), or null when none
+     * has been generated yet — the Agent SDK falls back to the legacy
+     * approval/allow-list posture when absent.
+     */
+    private SessionOpenPayload.Policy.CommandPolicy commandPolicy(UUID harnessId) {
+        Map<String, Object> policy = harnessCommandPolicyService.load(harnessId);
+        if (policy == null || policy.isEmpty()) {
+            return null;
+        }
+        return new SessionOpenPayload.Policy.CommandPolicy(
+                strings(policy.get("allowedPathsGlob")),
+                strings(policy.get("deniedPathsGlob")),
+                strings(policy.get("autoApproveCommandRegex")),
+                strings(policy.get("alwaysBlockCommandRegex")));
     }
 
-    /** Seal the multi-model ensemble's per-model API keys (conversation path). */
-    private List<SessionCredential> sealEnsembleCredentials(Session session, Ensemble ensemble) {
+    private static List<String> strings(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        return List.of();
+    }
+
+    /**
+     * The run's context pins: the active knowledge sources, the active
+     * instruction-asset versions, and the pinned primary profile version.
+     */
+    private Map<String, Object> contextPinsOf(UUID teamId, UUID primaryVersionId) {
+        Map<String, Object> contextPins = new HashMap<>();
+        contextPins.put("knowledgeSourceIds",
+                resolveActiveKnowledgeSources(teamId).stream()
+                        .map(s -> s.getId().toString()).toList());
+        contextPins.put("instructionAssetVersionIds",
+                instructionAssetVersionResolver.resolveActiveVersionIdsForTeam(teamId)
+                        .stream().map(UUID::toString).toList());
+        contextPins.put("agentProfileVersionId", primaryVersionId.toString());
+        return contextPins;
+    }
+
+    /**
+     * The snapshot's declared model credentialRefs → API keys (null keys
+     * skipped) — the refs the ensemble build stamped on the models map.
+     */
+    private Map<String, String> credentialRefsOf(SessionOpenPayload snapshot) {
+        Map<String, String> refToApiKey = new LinkedHashMap<>();
+        for (Map.Entry<String, SessionOpenPayload.ModelSpec> e : snapshot.profile().models().entrySet()) {
+            String ref = e.getValue().credentialRef();
+            if (ref == null) {
+                continue;
+            }
+            String apiKey = modelService.getApiKey(e.getKey());
+            if (apiKey != null) {
+                refToApiKey.put(ref, apiKey);
+            }
+        }
+        return refToApiKey;
+    }
+
+    /**
+     * Seal the ensemble's per-model API keys plus the workspace token for
+     * the accepting instance (design §8/§10). Plaintexts exist only inside
+     * this call. Nulls are skipped (keyless model / no repo credential).
+     * Empty list when the session needs no credentials at all.
+     */
+    private List<SessionCredential> sealCredentials(Session session, AgentHostInstance instance,
+            Map<String, String> credentialRefToApiKey) {
         requireDispatchableModelAccessMode(session);
-        if (ensemble.credentialRefToApiKey().isEmpty() && resolveWorkspaceToken(session.getTeamId()) == null) {
-            return List.of();
-        }
-        Session s = sessionRepository.findById(session.getId()).orElse(null);
-        if (s == null || s.getHostInstanceId() == null) {
-            return List.of();
-        }
-        AgentHostInstance instance = agentHostInstanceRepository
-                .findById(s.getHostInstanceId()).orElse(null);
-        if (instance == null) {
+        if (credentialRefToApiKey.isEmpty() && resolveWorkspaceToken(session.getTeamId()) == null) {
             return List.of();
         }
         List<SessionCredential> credentials = new ArrayList<>();
-        for (Map.Entry<String, String> e : ensemble.credentialRefToApiKey().entrySet()) {
+        for (Map.Entry<String, String> e : credentialRefToApiKey.entrySet()) {
             if (e.getValue() == null) {
                 continue;
             }
@@ -544,45 +513,6 @@ public class SessionContextAssembler {
                     "Dispatch refused: host " + host.getId() + " is in GATEWAY model access mode "
                             + "but the model gateway is not yet implemented (Phase 2)");
         }
-    }
-
-    /**
-     * Seal the raw plaintexts carried by a resolved context into
-     * {@code MyrmecSecureEnvelopeV1} entries for the session's serving
-     * instance (design §8/§10). Plaintexts exist only inside this call.
-     * Nulls are skipped (keyless model / no repo credential). Empty list
-     * when the session needs no credentials at all.
-     */
-    private List<SessionCredential> sealCredentials(UUID sessionId, ResolvedContext ctx) {
-        if (ctx.modelApiKey() == null && ctx.workspaceRepoToken() == null) {
-            return List.of();
-        }
-        Session session = sessionRepository.findById(sessionId).orElse(null);
-        if (session == null || session.getHostInstanceId() == null) {
-            log.warn("Session {} has no serving instance — cannot seal credentials; "
-                    + "session.open will carry no credentials", sessionId);
-            return List.of();
-        }
-        AgentHostInstance instance = agentHostInstanceRepository
-                .findById(session.getHostInstanceId()).orElse(null);
-        if (instance == null) {
-            log.warn("Host instance {} not found — cannot seal credentials", session.getHostInstanceId());
-            return List.of();
-        }
-        List<SessionCredential> credentials = new ArrayList<>();
-        if (ctx.modelApiKey() != null) {
-            credentials.add(new SessionCredential(MODEL_CREDENTIAL_REF, PURPOSE_MODEL,
-                    credentialEnvelopeService.buildEnvelope(instance.getId(),
-                            instance.getAgentHostId(), sessionId, PURPOSE_MODEL,
-                            ctx.modelApiKey())));
-        }
-        if (ctx.workspaceRepoToken() != null) {
-            credentials.add(new SessionCredential(WORKSPACE_CREDENTIAL_REF, PURPOSE_WORKSPACE,
-                    credentialEnvelopeService.buildEnvelope(instance.getId(),
-                            instance.getAgentHostId(), sessionId, PURPOSE_WORKSPACE,
-                            ctx.workspaceRepoToken())));
-        }
-        return credentials;
     }
 
     private SessionOpenPayload.ModelSpec resolveModelSpec(String modelCode, String apiKey) {

@@ -1,4 +1,4 @@
-package ai.myrmec.engine._controllers.agent;
+package ai.myrmec.engine._controllers.admin.agent;
 
 import java.util.List;
 import java.util.UUID;
@@ -23,11 +23,15 @@ import ai.myrmec.engine.agent.AgentProfile;
 import ai.myrmec.engine.agent.AgentProfileService;
 import ai.myrmec.engine.agent.AgentProfileVersion;
 import ai.myrmec.engine.agent.AgentProfileVersionService;
+import ai.myrmec.engine.agent.dto.AgentProfileCapabilityInfo;
 import ai.myrmec.engine.agent.dto.AgentProfileCreateRequest;
 import ai.myrmec.engine.agent.dto.AgentProfileDraftUpdateRequest;
 import ai.myrmec.engine.agent.dto.AgentProfileResponse;
 import ai.myrmec.engine.agent.dto.AgentProfileUpdateRequest;
 import ai.myrmec.engine.agent.dto.AgentProfileVersionResponse;
+import ai.myrmec.engine.llm.CommandPolicy;
+import ai.myrmec.engine.llm.CommandPolicyResponse;
+import ai.myrmec.engine.llm.LlmService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -54,6 +58,7 @@ public class AgentProfileAdminController {
 
     private final AgentProfileService profileService;
     private final AgentProfileVersionService versionService;
+    private final LlmService llmService;
 
     @Operation(summary = "List all agent profiles")
     @ApiResponses({
@@ -308,5 +313,20 @@ public class AgentProfileAdminController {
             @ai.myrmec.engine._system.security.CurrentUser UUID publisherId) {
         var published = versionService.publish(id, publisherId);
         return ResponseEntity.ok(AgentProfileVersionResponse.from(published, versionService));
+    }
+
+    /**
+     * Translate a profile's published capability set into a command policy.
+     * Preview-only — does not persist. The UI shows the resulting
+     * allowed/denied paths + regexes before the admin commits them to a
+     * harness (see {@code POST /admin/harnesses/{harnessId}/command-policy}).
+     */
+    @GetMapping("/{id}/capability-policy")
+    @Operation(summary = "Translate an agent profile's capabilities into a command policy")
+    public ResponseEntity<CommandPolicyResponse> translateCapabilityPolicy(@PathVariable UUID id) {
+        AgentProfileVersion published = versionService.requirePublished(id);
+        List<AgentProfileCapabilityInfo> capabilities = versionService.getCapabilities(published.getId());
+        CommandPolicy policy = llmService.translateCapabilities(capabilities);
+        return ResponseEntity.ok(CommandPolicyResponse.from(policy));
     }
 }

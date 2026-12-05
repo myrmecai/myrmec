@@ -85,6 +85,10 @@ public class WebSecurityConfig {
                         // Knowledge source webhooks (#25a) - authenticated by an HMAC
                         // signature over the body inside KnowledgeWebhookService, not a JWT.
                         .requestMatchers("/api/v1/knowledge/webhooks/**").permitAll()
+                        // Internal system-tools testing surface — unprotected, but the
+                        // controller bean itself is gated by myrmec.system-tools.enabled
+                        // (off by default; the bean is absent unless explicitly enabled).
+                        .requestMatchers("/api/v1/system-tools/**").permitAll()
                         // Agent host endpoints - require the AGENT_HOST principal
                         // (the unified-protocol host JWT). The legacy AGENT role is gone.
                         .requestMatchers("/api/v1/agent/**").hasRole("AGENT_HOST")

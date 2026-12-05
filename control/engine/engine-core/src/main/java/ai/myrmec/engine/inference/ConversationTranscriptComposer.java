@@ -8,9 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Conversation transcript composer (Â§6.3).
@@ -64,9 +62,11 @@ public class ConversationTranscriptComposer implements TranscriptComposer {
                 ? userMessage + "\n\n" + attachmentContext
                 : userMessage;
         if (!userContent.isEmpty()) {
-            // Build parts for multimodal (image attachments)
-            List<InferenceMessage.ContentPart> parts = buildImageParts(spec.getAttachments());
-            messages.add(new InferenceMessage("user", userContent, parts, null));
+            // V2 wire: images ride as base64 parts produced by the delivery
+            // split on the 037 dispatch path. This legacy composer has no
+            // bytes, so it emits no parts — the attachment context block
+            // above already describes every file.
+            messages.add(new InferenceMessage("user", userContent, null, null));
         }
 
         return messages;
@@ -92,29 +92,6 @@ public class ConversationTranscriptComposer implements TranscriptComposer {
             }
         }
         return String.join("\n\n", blocks);
-    }
-
-    /**
-     * Build multimodal content parts for image attachments (Â§5.4).
-     * The agent fetches the actual bytes on demand via readContentPath.
-     */
-    private List<InferenceMessage.ContentPart> buildImageParts(List<AttachmentDescriptor> attachments) {
-        if (attachments == null || attachments.isEmpty()) {
-            return null;
-        }
-        List<InferenceMessage.ContentPart> parts = new ArrayList<>();
-        // Text part for the user message content
-        for (AttachmentDescriptor a : attachments) {
-            if (a.image() && a.readContentPath() != null) {
-                parts.add(new InferenceMessage.ContentPart(
-                        "image",
-                        null,
-                        a.id(),
-                        a.mediaType(),
-                        a.readContentPath()));
-            }
-        }
-        return parts.isEmpty() ? null : parts;
     }
 
     private String normalizeRole(String role) {

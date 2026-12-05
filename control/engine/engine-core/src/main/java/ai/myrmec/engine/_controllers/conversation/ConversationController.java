@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine._protocol.WebSocketMessage;
 import ai.myrmec.engine._system.security.CurrentUser;
+import ai.myrmec.engine.attachment.ConversationMessageAttachment;
 import ai.myrmec.engine.conversation.AgentAvailabilityResponse;
 import ai.myrmec.engine.conversation.ApprovalDecisionDispatcher;
 import ai.myrmec.engine.conversation.Conversation;
@@ -47,6 +48,7 @@ import ai.myrmec.engine.harness.runtime.context.HarnessRunContextResponse;
 import ai.myrmec.engine.harness.runtime.context.HarnessRunContextService;
 import ai.myrmec.engine.harness.runtime.events.ConversationEventService;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.run.UserMessageDispatcher;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -84,6 +86,7 @@ public class ConversationController {
     private final ConversationStreamBroker streamBroker;
     private final ObjectMapper objectMapper;
     private final HarnessRunContextService harnessRunContextService;
+    private final UserMessageDispatcher userMessageDispatcher;
     
     @PostMapping
     @Operation(summary = "Create a new conversation from an assistant")
@@ -244,53 +247,33 @@ public class ConversationController {
             @PathVariable UUID id,
             @Valid @RequestBody PostUserMessageRequest request,
             @CurrentUser UUID userId) {
-        // A pending ask routes typed text as its ANSWER (Copilot semantics:
-        // the options dissolve, the text answers the paused tool, the same
-        // turn resumes). The text still persists as a USER row — it is the
-        // user's message — and the INPUT_RESPONSE row links to the ask.
-        var pendingAsk = conversationService.pendingInputRequest(id);
-        if (pendingAsk.isPresent()) {
-            ConversationMessage saved = conversationService.appendMessage(
-                    id,
-                    ConversationMessage.Role.USER,
-                    request.content(),
-                    userId,
-                    null);
-            ConversationService.InputDecisionResult answered = null;
-            try {
-                answered = conversationService.submitInputAnswer(
-                        id, pendingAsk.get().getId(), userId, request.content().trim());
-                broadcastInputAnswered(id, answered);
-            } catch (Exception e) {
-                log.warn("Auto-answer of pending ask {} for conv {} failed: {}",
-                        pendingAsk.get().getId(), id, e.getMessage(), e);
-            }
-            return ResponseEntity.status(HttpStatus.CREATED)
-                    .body(ConversationMessageResponse.from(saved));
-        }
-
+        // No user messages without a live session (create/start are the two
+        // explicit ops). 409 before persisting anything, and the live session
+        // id is stamped onto the row so it is tied to its producing session.
+        UUID sessionId = userMessageDispatcher.requireLiveSession(id);
         ConversationMessage saved = conversationService.appendMessage(
                 id,
                 ConversationMessage.Role.USER,
                 request.content(),
                 userId,
-                null);
+                null,
+                sessionId);
         // #103 — bind any freshly uploaded, scan-clean attachments to this turn
         // before dispatch so the agent receives them with the message.
-        attachmentService.bindUnboundToMessage(id, saved.getId(), userId);
-        // Phase 6d — fire-and-forget dispatch to an idle agent instance.
-        // Failures (no idle agent, no pinned agentId, etc.) are logged by
-        // the dispatcher; the REST response still reports the USER row was
-        // saved so the UI can render it optimistically.
-        // QuotaExceededException is NOT caught here — it propagates to the
-        // GlobalExceptionHandler which maps it to HTTP 429 + Retry-After,
-        // so the UI's quota-exceeded banner interceptor fires.
-        try {
-            turnDispatcher.dispatch(id);
-        } catch (ai.myrmec.engine._system.exception.QuotaExceededException e) {
-            throw e; // re-throw — let GlobalExceptionHandler map to 429
-        } catch (Exception e) {
-            log.warn("Turn dispatch threw for conversation {}: {}", id, e.getMessage(), e);
+        List<ConversationMessageAttachment> attachments = attachmentService.bindUnboundToMessage(id, saved.getId(), userId);
+        // 037 dispatch: the session row alone decides the frame —
+        // execution.start (fresh turn / ask resume) or interaction.message
+        // (steer the running turn). Delivery failures propagate to the
+        // GlobalExceptionHandler (409 pending approval, 400 steer limits,
+        // 429 quota, 503 no capacity / channel) so the sender knows the
+        // message did not reach the agent; the USER row stays (append-only
+        // transcript — the client marks the row undelivered and may resend).
+        UserMessageDispatcher.DispatchResult result = userMessageDispatcher.dispatch(
+                id, saved, attachments, userId);
+        if (result.askAnswered() != null) {
+            // The typed text auto-answered the pending ask — viewers' ask
+            // cards collapse on the message.complete frame.
+            broadcastInputAnswered(id, result.askAnswered());
         }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ConversationMessageResponse.from(saved));
@@ -349,7 +332,11 @@ public class ConversationController {
             @CurrentUser UUID userId) {
         ConversationMessage replacement = conversationService.editUserMessageAndResend(
                 id, messageId, request.content(), userId);
-        dispatchQuietly(id);
+        // 037: the engine sees a new message, never an edit (append-only) —
+        // the replacement row dispatches like any USER row; the session row
+        // alone decides the frame. Failures propagate (the sender knows the
+        // branch was not answered).
+        userMessageDispatcher.dispatch(id, replacement, List.of(), userId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ConversationMessageResponse.from(replacement));
     }
@@ -364,23 +351,14 @@ public class ConversationController {
             @CurrentUser UUID userId) {
         ConversationMessage superseded = conversationService.regenerateAssistantMessage(
                 id, messageId, userId);
-        dispatchQuietly(id);
+        // 037: the superseded tail is gone from the active branch — the head
+        // USER row re-runs as a fresh turn. The engine sees a new message,
+        // never a regenerate (append-only).
+        ConversationMessage head = conversationService.findActiveHeadUserMessage(id)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No active USER message to regenerate from in conversation " + id));
+        userMessageDispatcher.dispatch(id, head, List.of(), userId);
         return ResponseEntity.ok(ConversationMessageResponse.from(superseded));
-    }
-
-    /**
-     * Fire-and-forget dispatch shared by post / edit / regenerate. Dispatch
-     * failures (no idle agent, no pinned agentId, …) are logged by the
-     * dispatcher; the REST mutation already persisted so the UI renders the
-     * new branch regardless.
-     */
-    private void dispatchQuietly(UUID conversationId) {
-        try {
-            turnDispatcher.dispatch(conversationId);
-        } catch (Exception e) {
-            log.warn("Turn dispatch threw for conversation {}: {}",
-                    conversationId, e.getMessage(), e);
-        }
     }
 
     @PatchMapping("/{id}/messages/{messageId}/pin")
@@ -430,19 +408,12 @@ public class ConversationController {
             @PathVariable UUID messageId,
             @Valid @RequestBody ApprovalDecisionRequest body,
             @CurrentUser UUID userId) {
+        // Decide + resume atomically: persist the decision AND push the
+        // execution.start.resume in one transaction. A closed/missing session
+        // is a 409 (nothing persisted); an unreachable channel rolls back the
+        // decision so it stays PENDING and can be re-decided once reachable.
         ConversationService.ApprovalDecisionResult result =
-                conversationService.submitApprovalDecision(
-                        id, messageId, userId, body.decision(), body.comment());
-        // Phase 7c — best-effort push to the conversation's pinned
-        // agent so the SDK can resolve its blocking request_approval()
-        // call. Decision is already persisted; dispatcher failures are
-        // logged but don't fail the request.
-        try {
-            approvalDecisionDispatcher.dispatch(id, result);
-        } catch (Exception e) {
-            log.warn("approval.decision dispatch threw for conv {} msg {}: {}",
-                    id, messageId, e.getMessage(), e);
-        }
+                approvalDecisionDispatcher.decide(id, messageId, userId, body.decision(), body.comment());
         // Return both rows so the UI can refresh the request card AND the
         // appended response row in one network call.
         List<ConversationMessageResponse> out = List.of(
@@ -459,10 +430,17 @@ public class ConversationController {
             @PathVariable UUID messageId,
             @Valid @RequestBody InputAnswerRequest body,
             @CurrentUser UUID userId) {
-        String display = inputDisplayOf(id, messageId, body.answer());
+        InputAnswerRequest.Answer answer = body.answer();
+        String display = inputDisplayOf(id, messageId, answer);
         ConversationService.InputDecisionResult result;
         try {
-            result = conversationService.submitInputAnswer(id, messageId, userId, display);
+            // Persist the answer AND resume the paused agent atomically (the
+            // card-answer route is the dispatcher — mirrors the mock's
+            // resumeAskTurn). A closed/missing session is a 409; an unreachable
+            // channel rolls back so the ask stays PENDING and can be re-answered.
+            result = userMessageDispatcher.resumeAsk(
+                    id, messageId, userId,
+                    answer.kind(), answer.ids(), answer.text(), display);
         } catch (IllegalStateException e) {
             // ALREADY_ANSWERED / expired / wrong-role → 409 (resource in use).
             throw new ai.myrmec.engine._system.exception.ResourceInUseException(

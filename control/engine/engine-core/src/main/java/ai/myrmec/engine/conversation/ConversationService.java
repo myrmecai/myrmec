@@ -83,7 +83,7 @@ public class ConversationService {
     /** Lazy provider: HostControlWebSocketHandler injects ConversationService,
      * so a direct field would cycle. Resolved only at the offer call site. */
     private final org.springframework.beans.factory.ObjectProvider<
-            ai.myrmec.engine._controllers.websocket.HostChannelWebSocketHandler> hostControlWebSocketHandler;
+            ai.myrmec.engine._controllers.runtime.websocket.HostChannelWebSocketHandler> hostControlWebSocketHandler;
     /**
      * 2026-09-21 close/archive design 5.2: host session.close pushes ride the
      * event listener (injecting HostControlWebSocketHandler here would cycle
@@ -262,6 +262,23 @@ public class ConversationService {
             String content,
             UUID authorUserId,
             UUID authorAgentId) {
+        return appendMessage(conversationId, role, content, authorUserId, authorAgentId, null);
+    }
+
+    /**
+     * {@link #appendMessage} overload that also stamps the producing session
+     * id. The producing session is recorded per row so a conversation's
+     * messages can be tied to the session that wrote them across session
+     * replacement.
+     */
+    @Transactional
+    public ConversationMessage appendMessage(
+            UUID conversationId,
+            ConversationMessage.Role role,
+            String content,
+            UUID authorUserId,
+            UUID authorAgentId,
+            UUID sessionId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", conversationId));
 
@@ -283,6 +300,7 @@ public class ConversationService {
 
         ConversationMessage message = new ConversationMessage();
         message.setConversationId(conversationId);
+        message.setSessionId(sessionId);
         message.setSequenceNo(nextSequence);
         message.setRole(role);
         message.setContent(content);
@@ -987,6 +1005,18 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public Optional<ConversationMessage> findMessage(UUID messageId) {
         return messageRepository.findById(messageId);
+    }
+
+    /**
+     * #104b regenerate (037): the newest active (non-superseded) USER row —
+     * the head of the active branch. The regenerate endpoint re-runs it as
+     * a fresh turn (the engine sees a new message, never a regenerate).
+     */
+    @Transactional(readOnly = true)
+    public Optional<ConversationMessage> findActiveHeadUserMessage(UUID conversationId) {
+        return messageRepository
+                .findFirstByConversationIdAndRoleAndSupersededFalseOrderBySequenceNoDesc(
+                        conversationId, ConversationMessage.Role.USER);
     }
 
     /**

@@ -48,6 +48,15 @@
                 <artifactId>engine-spi</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- LangChain4j (direct engine-side LLM calls): BOM pins the whole
+                 compatible set; provider modules resolve from it. -->
+            <dependency>
+                <groupId>dev.langchain4j</groupId>
+                <artifactId>langchain4j-bom</artifactId>
+                <version>1.24.1</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>io.jsonwebtoken</groupId>
                 <artifactId>jjwt-api</artifactId>

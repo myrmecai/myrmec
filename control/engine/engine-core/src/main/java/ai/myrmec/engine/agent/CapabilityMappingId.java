@@ -14,7 +14,7 @@ import java.io.Serializable;
 
 /**
  * Composite key for {@link CapabilityMapping}: a capability key plus the
- * tree node that exposes it.
+ * group node that exposes it.
  */
 @Embeddable
 @Getter
@@ -27,6 +27,6 @@ public class CapabilityMappingId implements Serializable {
     @Column(name = "capability_key", nullable = false, length = 100)
     private String capabilityKey;
 
-    @Column(name = "capability_tree_id", nullable = false, length = 50)
-    private String capabilityTreeId;
+    @Column(name = "capability_group_id", nullable = false, length = 50)
+    private String capabilityGroupId;
 }

@@ -132,6 +132,25 @@
             <artifactId>pdfbox</artifactId>
         </dependency>
 
+        <!-- LangChain4j — direct engine-side one-turn LLM calls (structured
+             output, multimodal, document parsing). Plain modules (no Spring
+             Boot starter) so the engine's Model / ModelProviderConfig /
+             model_capabilities registry stays authoritative; model instances
+             are built on demand by LlmModelFactory. Versions come from the
+             langchain4j-bom in the parent POM. -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-open-ai</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-document-parser-apache-tika</artifactId>
+        </dependency>
+
         <!-- .env file support (reads .env into Spring Environment) -->
         <dependency>
             <groupId>me.paulschwarz</groupId>

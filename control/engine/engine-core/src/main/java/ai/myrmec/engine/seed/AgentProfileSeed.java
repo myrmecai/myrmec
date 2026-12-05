@@ -23,6 +23,7 @@ public record AgentProfileSeed(
         String defaultModel,
         String interactionMode,
         List<String> capabilities,
+        List<String> capabilityGroups,
         List<String> toolCodes,
         Map<String, Object> commandTemplates,
         Map<String, Object> approvalPolicy,

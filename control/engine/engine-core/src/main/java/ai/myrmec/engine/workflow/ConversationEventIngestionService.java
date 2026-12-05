@@ -74,7 +74,6 @@ public class ConversationEventIngestionService {
         if (payload == null || payload.eventId() == null) {
             throw new IllegalArgumentException("execution.event requires an eventId");
         }
-        UUID sourceEventId = payload.eventId();
 
         // Correlation: validate against the execution row (NOT the
         // orchestration attempt tuple — conversations have neither task
@@ -89,6 +88,33 @@ public class ConversationEventIngestionService {
         Session sess = sessionRepository.findById(execution.getSessionId())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Execution " + executionId + " has no session row"));
+
+        IngestResult result = doIngest(sess, payload);
+        if (result == IngestResult.INSERTED
+                && EventType.parse(eventTypeOf(payload.eventType())) == EventType.TOKEN_USAGE) {
+            notifyPolicyProducer(executionId, payload.data());
+        }
+        return result;
+    }
+
+    /**
+     * 037 session-keyed ingestion: the conversation path no longer creates
+     * execution rows, so the session row is the correlation root. Same durable
+     * semantics as the execution-keyed variant (dedup by {@code sourceEventId},
+     * TOKEN_USAGE quota attribution); the §8.7 policy-producer notification is
+     * skipped until the producer is re-keyed by session (TODO 037).
+     */
+    @Transactional
+    public IngestResult ingest(Session session, ExecutionEventPayload payload) {
+        if (payload == null || payload.eventId() == null) {
+            throw new IllegalArgumentException("execution.event requires an eventId");
+        }
+        return doIngest(session, payload);
+    }
+
+    /** The shared durable persist + dedup + quota attribution. */
+    private IngestResult doIngest(Session sess, ExecutionEventPayload payload) {
+        UUID sourceEventId = payload.eventId();
 
         // Idempotency: an existing row with the same source event is a replay…
         var existing = eventRepository.findBySourceEventId(sourceEventId);
@@ -116,7 +142,6 @@ public class ConversationEventIngestionService {
 
         if (event.getEventType() == EventType.TOKEN_USAGE) {
             attributeUsage(sess, payload.data());
-            notifyPolicyProducer(executionId, payload.data());
         }
         return IngestResult.INSERTED;
     }
@@ -142,7 +167,11 @@ public class ConversationEventIngestionService {
 
     /** Tolerant event-type mapping: unknown §8.4 values persist as LOG with a note in data. */
     private EventType mapEventType(String eventType, ExecutionEvent event) {
-        EventType mapped = EventType.parse(eventType);
+        EventType mapped = conversationEventType(eventType);
+        if (mapped != null) {
+            return mapped;
+        }
+        mapped = EventType.parse(eventType);
         if (mapped != null) {
             return mapped;
         }
@@ -155,6 +184,38 @@ public class ConversationEventIngestionService {
         data.put("unknownEventType", eventType);
         event.setData(data);
         return EventType.LOG;
+    }
+
+    /**
+     * Map the SDK's conversation event vocabulary (§8.4) onto the canonical
+     * {@link EventType} categories. The SDK emits observability names
+     * ({@code MODEL_STARTED}, {@code TOOL_COMPLETED}, {@code MODEL_USAGE}, …)
+     * that are not part of the legacy workflow {@code EventType} union, so
+     * they are recognized here and persisted under a meaningful category
+     * instead of spamming the "unknown eventType" warning. Returns {@code null}
+     * for values outside the known SDK vocabulary (the caller falls back to
+     * the tolerant LOG mapping with the warning).
+     *
+     * <p>{@code TOOL_STARTED} maps to {@code TOOL_CALL}; the tool outcomes
+     * ({@code TOOL_COMPLETED}/{@code TOOL_BLOCKED}) to {@code TOOL_RESULT};
+     * the remaining observational events (including {@code MODEL_USAGE}, whose
+     * per-call tokens are NOT attributed to quota here — the terminal usage
+     * block owns that to avoid double-counting) to {@code LOG}.</p>
+     */
+    private static EventType conversationEventType(String eventType) {
+        if (eventType == null) {
+            return null;
+        }
+        return switch (eventType) {
+            case "TOOL_STARTED" -> EventType.TOOL_CALL;
+            case "TOOL_COMPLETED", "TOOL_BLOCKED" -> EventType.TOOL_RESULT;
+            case "MODEL_STARTED", "MODEL_ERROR", "MODEL_RETRY", "MODEL_USAGE",
+                 "TOOL_OUTPUT", "TODOS_UPDATED", "CONVERSATION_COMPACTED",
+                 "CONTROL_STATE", "USER_MESSAGE_SENT",
+                 "ORCHESTRATION_FUNCTION_STARTED", "ORCHESTRATION_FUNCTION_COMPLETED"
+                    -> EventType.LOG;
+            default -> null;
+        };
     }
 
     /** The eventType string is kept as the message so ORCHESTRATION-shaped types aren't lost. */
@@ -205,7 +266,12 @@ public class ConversationEventIngestionService {
         }
     }
 
-    /** The §8.4 TOKEN_USAGE data shape: { model, promptTokens, completionTokens, totalTokens }. */
+    /**
+     * The §8.4 TOKEN_USAGE data shape, plus the SDK's MODEL_USAGE variant.
+     * Accepts both the legacy workflow keys ({@code totalTokens},
+     * {@code promptTokens}, {@code completionTokens}) and the SDK's
+     * conversation keys ({@code inputTokens}, {@code outputTokens}).
+     */
     static long tokenCount(Map<String, Object> data) {
         if (data == null) {
             return 0L;
@@ -214,7 +280,11 @@ public class ConversationEventIngestionService {
         if (total instanceof Number n && n.longValue() > 0) {
             return n.longValue();
         }
-        return longOf(data.get("promptTokens")) + longOf(data.get("completionTokens"));
+        long legacy = longOf(data.get("promptTokens")) + longOf(data.get("completionTokens"));
+        if (legacy > 0) {
+            return legacy;
+        }
+        return longOf(data.get("inputTokens")) + longOf(data.get("outputTokens"));
     }
 
     private static long longOf(Object value) {

@@ -60,6 +60,15 @@ public class ConversationMessage {
     @Column(name = "conversation_id", nullable = false)
     private UUID conversationId;
 
+    /**
+     * The session that produced this row. Conversations are served by a
+     * sequence of sessions (each replacement mints a new one), so the
+     * producing session is recorded per message; null for rows written
+     * before the relationship landed.
+     */
+    @Column(name = "session_id")
+    private UUID sessionId;
+
     @Column(name = "sequence_no", nullable = false)
     private long sequenceNo;
 

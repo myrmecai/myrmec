@@ -37,6 +37,14 @@ public interface ConversationMessageRepository extends JpaRepository<Conversatio
      */
     Optional<ConversationMessage> findFirstByConversationIdOrderBySequenceNoDesc(UUID conversationId);
 
+    /**
+     * #104b regenerate — the newest active (non-superseded) row of a role:
+     * the head of the active branch. The regenerate endpoint re-runs the
+     * head USER row as a fresh turn.
+     */
+    Optional<ConversationMessage> findFirstByConversationIdAndRoleAndSupersededFalseOrderBySequenceNoDesc(
+            UUID conversationId, ConversationMessage.Role role);
+
     long countByConversationId(UUID conversationId);
 
     /**

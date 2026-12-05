@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        039: session-replacement + message-session correlation.
+
+        Two model corrections for the explicit create/start conversation flow:
+
+        1. sessions.resume_of — the durable column for "this session continues
+           the thread of a prior session". Previously resumeOf lived only
+           inside the harness run's serialized session.open snapshot; the
+           column makes the relationship queryable and authoritative on the
+           session row itself.
+
+        2. conversation_messages.session_id — the session that produced the
+           row. Conversations are served by a sequence of sessions (each
+           replacement mints a new one); every message (USER included) now
+           records which session it rode. Nullable so rows written before the
+           relationship landed remain valid.
+    -->
+    <changeSet id="039-session-resume-message-session" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="sessions" columnName="resume_of"/>
+            </not>
+        </preConditions>
+
+        <addColumn tableName="sessions">
+            <column name="resume_of"
+                    type="uuid"
+                    remarks="The prior session id whose checkpoint thread this session continues; null for a fresh session">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+
+        <addColumn tableName="conversation_messages">
+            <column name="session_id"
+                    type="uuid"
+                    remarks="The session that produced this message row; null for rows written before the relationship landed">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

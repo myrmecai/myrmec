@@ -327,10 +327,21 @@ public class SessionAllocator {
                 ALLOC_STATE_ACTIVE, now);
         int closed = 0;
         for (Session session : stale) {
+            // §12.2 "the engine does not expire while an execution is active".
+            // Two sources of liveness to honor before closing:
+            //  (1) a legacy SessionExecution row still in flight (WORKFLOW),
+            //  (2) the conversation-path session row's own counters — a
+            //      dispatched-but-unanswered turn (inFlightCount > 0) or a
+            //      pending human action (pendingMessageId) that must survive
+            //      the idle window so it can still be resumed.
             if (executionRepository.countBySessionIdAndStateIn(session.getId(),
-                    IN_FLIGHT_EXECUTION_STATES) > 0) {
-                log.debug("Idle lease of session {} deferred — an execution is in flight",
-                        session.getId());
+                    IN_FLIGHT_EXECUTION_STATES) > 0
+                    || session.getInFlightCount() > 0
+                    || session.getPendingMessageId() != null) {
+                log.debug("Idle lease of session {} deferred — turn/action still live "
+                        + "(inFlight={}, pending={})",
+                        session.getId(), session.getInFlightCount(),
+                        session.getPendingMessageId());
                 continue;
             }
             close(session.getId(), "IDLE_LEASE_EXPIRED");

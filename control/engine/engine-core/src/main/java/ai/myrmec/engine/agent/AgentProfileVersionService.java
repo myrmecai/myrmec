@@ -50,6 +50,8 @@ public class AgentProfileVersionService {
     private final ToolRepository toolRepository;
     private final AgentProfileCapabilityRepository capabilityRepository;
     private final CapabilityRepository capabilityCatalogRepository;
+    private final CapabilityGroupRepository capabilityGroupRepository;
+    private final CapabilityMappingRepository capabilityMappingRepository;
 
     /**
      * The first publish: create a profile's version 1 directly in the
@@ -85,6 +87,29 @@ public class AgentProfileVersionService {
             java.util.Map<String, Object> commandTemplates,
             java.util.Map<String, Object> approvalPolicy,
             Integer approvalRequestTtlSeconds) {
+        return publishInitial(profileId, capabilities, List.of(), toolCodes, systemPrompt,
+                defaultModel, interactionMode, commandTemplates, approvalPolicy,
+                approvalRequestTtlSeconds);
+    }
+
+    /**
+     * The first publish with capability groups (§capability-group): the
+     * {@code capabilityGroups} are expanded transitively and unioned with the
+     * explicit {@code capabilities} before the flat set is frozen on the
+     * published version (augment semantics).
+     */
+    @Transactional
+    public AgentProfileVersion publishInitial(
+            UUID profileId,
+            List<String> capabilities,
+            List<String> capabilityGroups,
+            Set<String> toolCodes,
+            String systemPrompt,
+            String defaultModel,
+            AgentProfileVersion.InteractionMode interactionMode,
+            java.util.Map<String, Object> commandTemplates,
+            java.util.Map<String, Object> approvalPolicy,
+            Integer approvalRequestTtlSeconds) {
         profileRepository.findById(profileId)
                 .orElseThrow(() -> ResourceNotFoundException.agentProfile(profileId));
 
@@ -102,7 +127,8 @@ public class AgentProfileVersionService {
         version.setPublishedAt(Instant.now());
         version = versionRepository.save(version);
         assignTools(version, toolCodes);
-        assignCapabilities(version.getId(), capabilities == null ? List.of() : capabilities);
+        assignCapabilities(version.getId(), capabilities == null ? List.of() : capabilities,
+                capabilityGroups);
         log.info("Published initial agent-profile version v1 for profile {}", profileId);
         return version;
     }
@@ -388,13 +414,60 @@ public class AgentProfileVersionService {
     }
 
     private void assignCapabilities(UUID versionId, List<String> capabilityKeys) {
-        Set<String> requested = new HashSet<>(capabilityKeys);
+        assignCapabilities(versionId, capabilityKeys, List.of());
+    }
+
+    /**
+     * Assign capabilities with group expansion (augment semantics): the
+     * explicit {@code capabilityKeys} are stored as-is, and each
+     * {@code capabilityGroups} id is expanded transitively (a node plus all
+     * its descendants) into capability keys that are unioned in. Groups are
+     * an authoring convenience — the published version stores only the flat,
+     * immutable expanded set, preserving the published-version immutability
+     * guarantee and the drift-audit digest.
+     */
+    private void assignCapabilities(
+            UUID versionId, List<String> capabilityKeys, List<String> capabilityGroups) {
+        Set<String> requested = new HashSet<>(capabilityKeys == null ? List.of() : capabilityKeys);
+        requested.addAll(expandGroups(capabilityGroups));
         validateCapabilityKeys(requested);
         capabilityRepository.deleteByVersionId(versionId);
         for (String capabilityKey : requested) {
             AgentProfileCapability binding = new AgentProfileCapability();
             binding.setId(new AgentProfileCapabilityId(versionId, capabilityKey));
             capabilityRepository.save(binding);
+        }
+    }
+
+    /**
+     * Transitively resolve group ids into their capability keys: each group
+     * contributes its own mapped keys plus those of all descendant nodes.
+     * Unknown group ids are ignored (only known, active groups expand); a
+     * missing/blank id is skipped.
+     */
+    private Set<String> expandGroups(List<String> capabilityGroups) {
+        Set<String> expanded = new HashSet<>();
+        if (capabilityGroups == null) {
+            return expanded;
+        }
+        for (String groupId : capabilityGroups) {
+            if (groupId == null || groupId.isBlank()) {
+                continue;
+            }
+            collectGroupKeys(groupId, expanded);
+        }
+        return expanded;
+    }
+
+    private void collectGroupKeys(String groupId, Set<String> acc) {
+        CapabilityGroup group = capabilityGroupRepository.findById(groupId).orElse(null);
+        if (group == null) {
+            log.warn("Unknown capability group '{}' — skipping during expansion", groupId);
+            return;
+        }
+        acc.addAll(capabilityMappingRepository.findCapabilityKeysByGroupId(groupId));
+        for (CapabilityGroup child : capabilityGroupRepository.findByParentId(groupId)) {
+            collectGroupKeys(child.getId(), acc);
         }
     }
 

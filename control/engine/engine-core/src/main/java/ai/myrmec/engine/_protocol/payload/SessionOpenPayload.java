@@ -155,7 +155,21 @@ public record SessionOpenPayload(
             Map<String, CommandTemplate> commandTemplates,
             String requiredIsolation,      // "TRUSTED_PROCESS" | "UNTRUSTED_REPOSITORY" | null
             CaptureSpec capture,           // nullable
-            HoldPolicy interaction) {      // nullable
+            HoldPolicy interaction,        // nullable
+            CommandPolicy commandPolicy) { // nullable — the generated command policy (camelCase)
+
+        /**
+         * The LLM-generated command policy governing execute_command (and git
+         * tools): glob allow/deny on workspace paths plus regex auto-approve /
+         * always-block on the command line. Enforced by the Agent SDK; the
+         * engine stores, forwards, and records decision events.
+         */
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public record CommandPolicy(
+                List<String> allowedPathsGlob,
+                List<String> deniedPathsGlob,
+                List<String> autoApproveCommandRegex,
+                List<String> alwaysBlockCommandRegex) {}
 
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public record Budget(

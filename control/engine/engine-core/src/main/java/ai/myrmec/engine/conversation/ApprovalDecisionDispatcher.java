@@ -6,34 +6,42 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.harness.runtime.run.UserMessageDispatcher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Phase 7c unified protocol (P6-T6): records that a human approval decision
- * landed. The legacy approval.decision push over the conversation socket is
- * gone with that wire - under the unified protocol a conversation pause is
- * TERMINAL (8.6): the approval + decision rows are durable, and the next user
- * turn re-offers a fresh session whose execution.start carries
- * conversationContinuation (approvalRequestId/pendingActionId/digest), so
- * the host never needs a pushed frame to resume. The SDK re-fetches decided
- * requests via GET /api/v1/conversations/{id}/messages as before; the
- * "decided while agent offline" case is the normal flow, not a fallback.
+ * Decides a pending conversation approval AND resumes the agent — all-or-nothing.
+ * Delegates to {@link UserMessageDispatcher#decideApproval}, which persists the
+ * decision and sends the immediate {@code execution.start.resume} in a single
+ * transaction. A closed / missing live session is a hard 409 (the decision is
+ * NOT persisted; the client must {@code start} then re-submit).
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class ApprovalDecisionDispatcher {
 
+    private final UserMessageDispatcher userMessageDispatcher;
+
     /**
-     * Record the decision for a just-decided APPROVAL_REQUEST row. Both rows
-     * are already persisted by ConversationService.submitApprovalDecision;
-     * this hook remains so callers (and observability) see the decision event.
+     * Decide + resume a pending APPROVAL_REQUEST atomically.
+     *
+     * @param conversationId the conversation whose agent must resume
+     * @param messageId      the APPROVAL_REQUEST row id
+     * @param userId         the decider
+     * @param decision       APPROVED or REJECTED
+     * @param comment        the decider's optional comment
+     * @return the persisted decision + response rows
      */
-    public void dispatch(UUID conversationId, ConversationService.ApprovalDecisionResult result) {
-        log.info("Approval decision recorded for conv {} (request {}, decision {}) - "
-                        + "resumes via conversationContinuation on the next turn",
-                conversationId, result.request().getId(),
-                result.request().getApprovalStatus());
+    public ConversationService.ApprovalDecisionResult decide(
+            UUID conversationId, UUID messageId, UUID userId,
+            ConversationMessage.ApprovalStatus decision, String comment) {
+        ConversationService.ApprovalDecisionResult result = userMessageDispatcher.decideApproval(
+                conversationId, messageId, userId, decision, comment);
+        log.info("Decided approval {} for conv {} ({})",
+                messageId, conversationId, decision);
+        return result;
     }
 }

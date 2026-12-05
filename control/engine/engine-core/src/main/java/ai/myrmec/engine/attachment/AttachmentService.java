@@ -183,6 +183,18 @@ public class AttachmentService {
         return attachmentRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
     }
 
+    /**
+     * Every scan-clean attachment bound to a conversation, in bind order —
+     * the agent list endpoint's catalog (quarantined rows are excluded; an
+     * agent must never see an infected/errored upload).
+     */
+    @Transactional(readOnly = true)
+    public List<ConversationMessageAttachment> listClean(UUID conversationId) {
+        return attachmentRepository
+                .findByConversationIdAndScanStatusOrderByCreatedAtAsc(
+                        conversationId, AttachmentScanStatus.CLEAN);
+    }
+
     /** Clean attachments bound to a specific message (e.g. a user turn). */
     @Transactional(readOnly = true)
     public List<ConversationMessageAttachment> listForMessage(UUID messageId) {

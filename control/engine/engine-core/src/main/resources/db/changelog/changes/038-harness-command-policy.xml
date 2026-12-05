@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        harness_command_policy: the LLM-generated command policy for a harness,
+        persisted as one denormalized row (the union of all bound agent
+        profiles' translated policies). The engine stores and forwards it; the
+        Agent SDK enforces it per-session (compiled once, evaluated per
+        execute_command call). The engine records policy.decision execution
+        events for the chat timeline.
+    -->
+    <changeSet id="038-harness-command-policy" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="harness_command_policy"/>
+            </not>
+        </preConditions>
+
+        <createTable tableName="harness_command_policy">
+            <column name="harness_id" type="uuid" remarks="The harness (== owner assistant/workflow version id) this policy governs">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="policy" type="jsonb" remarks="The unioned CommandPolicy: allowed_paths_glob, denied_paths_glob, auto_approve_command_regex, always_block_command_regex">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="timestamp with time zone" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <addForeignKeyConstraint
+            baseTableName="harness_command_policy"
+            baseColumnNames="harness_id"
+            referencedTableName="harness"
+            referencedColumnNames="id"
+            constraintName="fk_hcp_harness"
+            onDelete="CASCADE"/>
+    </changeSet>
+
+</databaseChangeLog>

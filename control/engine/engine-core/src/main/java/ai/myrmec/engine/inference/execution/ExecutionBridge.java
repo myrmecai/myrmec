@@ -341,9 +341,9 @@ public class ExecutionBridge {
                     conversationId, e.getMessage());
         }
 
-        // 2. TOOL_COMPLETED → durable TOOL row + message.complete.
-        if ("TOOL_COMPLETED".equals(type)) {
-            bridgeToolRow(conversationId, data);
+        // 2. TOOL_COMPLETED / TOOL_BLOCKED → durable TOOL row + message.complete.
+        if ("TOOL_COMPLETED".equals(type) || "TOOL_BLOCKED".equals(type)) {
+            bridgeToolRow(conversationId, type, data);
         }
 
         // 3. MODEL_USAGE (main agent) → live context-token tracking.
@@ -352,14 +352,15 @@ public class ExecutionBridge {
         }
     }
 
-    /** Persist a TOOL row for a completed tool call and fan it out (#22). */
-    private void bridgeToolRow(UUID conversationId, Map<String, Object> data) {
+    /** Persist a TOOL row for a completed (or policy-blocked) tool call and fan it out (#22). */
+    private void bridgeToolRow(UUID conversationId, String eventType, Map<String, Object> data) {
         try {
             String toolName = data.get("toolName") instanceof String s ? s : "tool";
             String callId = data.get("callId") instanceof String s ? s : "";
             boolean failed = Boolean.TRUE.equals(data.get("error"));
             String preview = data.get("resultPreview") instanceof String s ? s : "";
             String command = data.get("command") instanceof String s ? s : null;
+            String decision = data.get("decision") instanceof String s ? s : null;
             String content = failed ? "Error: " + (preview.isBlank() ? "tool failed" : preview) : preview;
 
             Map<String, Object> card = new LinkedHashMap<>();
@@ -371,6 +372,9 @@ public class ExecutionBridge {
             if (command != null) {
                 card.put("command", command);
             }
+            if (decision != null) {
+                card.put("decision", decision);
+            }
             ConversationMessage row = conversationService.appendToolRow(
                     conversationId, callId, objectMapper.writeValueAsString(card), content);
 
@@ -379,10 +383,10 @@ public class ExecutionBridge {
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, mc));
             conversationStreamBroker.broadcast(conversationId, json);
-            log.info("Bridged TOOL_COMPLETED {} to TOOL row + message.complete for conv {} (seq {})",
-                    toolName, conversationId, row.getSequenceNo());
+            log.info("Bridged {} {} to TOOL row + message.complete for conv {} (seq {})",
+                    eventType, toolName, conversationId, row.getSequenceNo());
         } catch (Exception e) {
-            log.warn("Failed to bridge TOOL_COMPLETED for conv {}: {}", conversationId, e.getMessage());
+            log.warn("Failed to bridge {} for conv {}: {}", eventType, conversationId, e.getMessage());
         }
     }
 
@@ -410,19 +414,22 @@ public class ExecutionBridge {
      * {@code input.request} and a {@code message.complete} history envelope so
      * live viewers render the card immediately. Mirrors the approval read-half
      * and the mock. An ask is OPTIONAL — nothing gates on it.
+     *
+     * @return the persisted INPUT_REQUEST row (the session's pending pair
+     *         points at it), or null when the ask could not be persisted
      */
     @Transactional
-    public void onConversationInputRequested(UUID sessionId, UUID agentId,
+    public ConversationMessage onConversationInputRequested(UUID sessionId, UUID agentId,
                                              ExecutionInputRequestedPayload payload) {
         UUID conversationId = sessionRefIdOf(sessionId);
         if (conversationId == null) {
             log.warn("Discarding conversation input.requested — no conversation for session {}",
                     sessionId);
-            return;
+            return null;
         }
         if (payload == null || payload.question() == null) {
             log.warn("Discarding conversation input.requested — missing question");
-            return;
+            return null;
         }
 
         Map<String, Object> card = new LinkedHashMap<>();
@@ -449,7 +456,7 @@ public class ExecutionBridge {
             persisted = conversationService.appendInputRequest(conversationId, payloadJson, expiresAt);
         } catch (Exception e) {
             log.warn("Failed to persist input.request for conv {}: {}", conversationId, e.getMessage());
-            return;
+            return null;
         }
 
         // input.request frame (the canonical signal the client keys on).
@@ -478,6 +485,7 @@ public class ExecutionBridge {
         }
         log.info("Persisted INPUT_REQUEST {} for conv {} (execution {})",
                 persisted.getId(), conversationId, sessionId);
+        return persisted;
     }
 
     /**
@@ -636,9 +644,12 @@ public class ExecutionBridge {
      * the encrypted-at-rest payload marker. Expiry comes from the §8.7 frame's
      * {@code expiresAt}; when absent the profile TTL default applies (the same
      * engine-owned expiry rule the paused path enforces).
+     *
+     * @return the persisted APPROVAL_REQUEST row (the session's pending pair
+     *         points at it), or null when the approval could not be persisted
      */
     @Transactional
-    public void onConversationApprovalRequested(UUID sessionId, UUID agentId,
+    public ConversationMessage onConversationApprovalRequested(UUID sessionId, UUID agentId,
                                                 ExecutionApprovalRequestedPayload payload) {
         UUID conversationId = conversationRepository.findById(sessionId)
                 .map(ai.myrmec.engine.conversation.Conversation::getId)
@@ -651,15 +662,18 @@ public class ExecutionBridge {
         if (conversationId == null) {
             log.warn("Discarding conversation approval.requested — no conversation for session {}",
                     sessionId);
-            return;
+            return null;
         }
-        if (payload == null || payload.approvalRequestId() == null) {
-            log.warn("Discarding conversation approval.requested — missing approvalRequestId");
-            return;
+        if (payload == null) {
+            log.warn("Discarding conversation approval.requested — null payload for session {}",
+                    sessionId);
+            return null;
         }
 
         Map<String, Object> marker = new LinkedHashMap<>();
-        marker.put("approvalRequestId", payload.approvalRequestId());
+        if (payload.approvalRequestId() != null) {
+            marker.put("approvalRequestId", payload.approvalRequestId());
+        }
         if (payload.action() != null) {
             marker.put("pendingActionId", payload.action().actionId());
             marker.put("pendingActionType", payload.action().type());
@@ -683,18 +697,51 @@ public class ExecutionBridge {
         try {
             Instant expiresAt = payload.expiresAt() != null
                     ? payload.expiresAt() : defaultConversationApprovalExpiry(sessionId);
-            conversationService.appendApprovalRequest(
+            String actionLabel = payload.action() != null && payload.action().actionId() != null
+                    ? payload.action().actionId()
+                    : payload.approvalRequestId() != null
+                        ? payload.approvalRequestId()
+                        : "unknown";
+            ConversationMessage persisted = conversationService.appendApprovalRequest(
                     conversationId, agentId,
-                    "Approval required before continuing execution: "
-                            + (payload.action() == null || payload.action().actionId() == null
-                                ? payload.approvalRequestId()
-                                : payload.action().actionId()),
+                    "Approval required before continuing execution: " + actionLabel,
                     payloadJson, expiresAt);
             log.info("Conversation approval {} persisted for conv {} (execution {})",
-                    payload.approvalRequestId(), conversationId, sessionId);
+                    actionLabel, conversationId, sessionId);
+
+            // §8.7: broadcast the approval.request envelope + bridged
+            // message.complete so live SSE viewers render the ApprovalCard
+            // immediately (mirrors the mock and onConversationPaused). The
+            // SDK omits approvalRequestId, so clientRequestId is omitted too.
+            try {
+                ApprovalRequestPayload broadcast = ApprovalRequestPayload.builder()
+                        .conversationId(conversationId)
+                        .messageId(persisted.getId())
+                        .content(persisted.getContent())
+                        .payloadJson(persisted.getPayloadJson())
+                        .expiresAt(persisted.getExpiresAt())
+                        .sequenceNo(persisted.getSequenceNo())
+                        .build();
+                String json = objectMapper.writeValueAsString(
+                        WebSocketMessage.of(MessageType.APPROVAL_REQUEST, broadcast));
+                conversationStreamBroker.broadcast(conversationId, json);
+            } catch (Exception e) {
+                log.warn("Failed to serialise approval.request envelope for conv {}: {}",
+                        conversationId, e.getMessage());
+            }
+            try {
+                String mcFrame = objectMapper.writeValueAsString(
+                        WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
+                conversationStreamBroker.broadcast(conversationId, mcFrame);
+            } catch (Exception e) {
+                log.warn("Failed to build message.complete bridge for approval conv {}: {}",
+                        conversationId, e.getMessage());
+            }
+            return persisted;
         } catch (Exception e) {
             log.warn("Failed to persist conversation approval.requested for conv {}: {}",
                     conversationId, e.getMessage(), e);
+            return null;
         }
     }
 

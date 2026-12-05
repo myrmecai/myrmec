@@ -232,5 +232,11 @@
     "displayName": "HR Policy & Benefits Lookup",
     "description": "Permission to query internal employee handbooks and benefits portals to answer HR inquiries accurately.",
     "active": true
+  },
+  {
+    "capabilityKey": "myrmec.capability.translation",
+    "displayName": "Capability to Command Translation",
+    "description": "Translates a technical capability description into an executable command structure using the profile's configured model and system prompt.",
+    "active": true
   }
 ]

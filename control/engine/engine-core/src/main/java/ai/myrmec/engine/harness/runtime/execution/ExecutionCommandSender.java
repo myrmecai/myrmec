@@ -16,6 +16,7 @@ import ai.myrmec.engine._protocol.HostProtocolEnvelope;
 import ai.myrmec.engine._protocol.payload.ExecutionCancelPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionPolicyUpdatePayload;
 import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
+import ai.myrmec.engine._protocol.payload.InteractionMessagePayload;
 import ai.myrmec.engine._protocol.payload.OrchestrationExecutionStartPayload;
 import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
@@ -92,23 +93,21 @@ public class ExecutionCommandSender {
             return false;
         }
     }
-    public boolean sendExecutionStart(UUID sessionId, Object payload) {
+    public boolean sendExecutionStart(UUID sessionId, ExecutionStartPayload payload) {
         Session session = sessionRepository.findById(sessionId).orElse(null);
         if (session == null) {
             return false;
         }
         HostProtocolEnvelope envelope = HostProtocolEnvelope.reply(HostProtocol.EXECUTION_START, null, payload, objectMapper);
         envelope.setSessionId(sessionId);
-
+        envelope.setTurn(payload.turn().intValue());
         try {
             String json = objectMapper.writeValueAsString(envelope);
-            boolean sent = relayService.sendDedicated(sessionId, session.getHostInstanceId(), json);
-            if (!sent) {
-                // Channel not bound yet — queue for the bind flush.
-                pendingStarts.put(session.getId(), json);
-                log.debug("Queued execution.start for session {} (channel not bound yet)", session.getId());
-            }
-            return sent;
+            // 037 no-queueing: an unbound channel is a delivery FAILURE the
+            // caller surfaces to the sender — the conversation path never
+            // parks a start. (The execution-keyed variant above keeps its
+            // bind-flush queue for the legacy workflow path.)
+            return relayService.sendDedicated(sessionId, session.getHostInstanceId(), json);
         } catch (Exception e) {
             return false;
         }
@@ -197,6 +196,34 @@ public class ExecutionCommandSender {
             return sent;
         } catch (Exception e) {
             log.warn("Persisted-envelope send failed (session {}): {}", sessionId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * §22.6 steering: send {@code interaction.message} — the human's text
+     * into the RUNNING turn, on the bound Agent Channel. No queueing: a
+     * steering frame is meaningless without a bound channel (the SDK's
+     * inbox drains it into the running turn; there is no turn to drain
+     * into when unbound). Returns false when the channel is not bound or
+     * the send failed — the caller surfaces the failure to the sender.
+     */
+    public boolean sendInteractionMessage(UUID sessionId, long turn, String text) {
+        Session session = sessionRepository.findById(sessionId).orElse(null);
+        if (session == null) {
+            return false;
+        }
+        HostProtocolEnvelope envelope = HostProtocolEnvelope.reply(
+                HostProtocol.INTERACTION_MESSAGE, null,
+                new InteractionMessagePayload(text, java.time.Instant.now(), "USER"),
+                objectMapper);
+        envelope.setSessionId(sessionId);
+        envelope.setTurn((int) turn);
+        try {
+            String json = objectMapper.writeValueAsString(envelope);
+            return relayService.sendDedicated(sessionId, session.getHostInstanceId(), json);
+        } catch (Exception e) {
+            log.warn("interaction.message send failed (session {}): {}", sessionId, e.getMessage());
             return false;
         }
     }

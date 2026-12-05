@@ -67,6 +67,15 @@ public final class HostProtocol {
     /** Ask-user interrupt (§22.6): the agent pauses awaiting a human answer. */
     public static final String EXECUTION_INPUT_REQUESTED = "execution.input.requested";
 
+    /**
+     * Mid-run steering (§22.6): the human's message into the RUNNING turn,
+     * delivered on the bound Agent Channel. Content, not control — the text
+     * lands in the model's context at the next safe point. The engine sends
+     * this instead of a second execution.start while a turn is in flight
+     * (one-in-flight); the payload is {@code InteractionMessagePayload}.
+     */
+    public static final String INTERACTION_MESSAGE = "interaction.message";
+
     // ---- Session interaction + temporary hold (§22 catalogue, §22.3) ----
     // All eight ride the session's dedicated Agent Channel; identity rules and
     // durability semantics are §22.3. Validated payloads are the typed records
