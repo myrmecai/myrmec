@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright 2026 The Myrmec Authors -->
 
-# Java Optional Workspace Seed Design
+# Java Optional Workspace Seed Design (Superseded)
 
-> **Status:** Approved design — implementation plan pending
+> **Status:** SUPERSEDED — see [2026-12-11-java-optional-workspace-seed-design-v2.md](./2026-12-11-java-optional-workspace-seed-design-v2.md).
+> **Reason:** This document incorrectly treated `sourceBaseCommit` and `targetBranch` as Team definition fields and proposed new Team columns. Those are runtime fields; no Team schema change is allowed. Do not implement from this document.
 > **Date:** 2026-12-11
 > **Scope:** Java engine optional test-data seed + tightly coupled SDK checkout token injection
 > **Related:** [remote_workspace_protocol_specification.md](../../../myrmec-ee/docs/remote_workspace_protocol_specification.md), [2026-12-09-workspace-resolution-tree-view.md](../../../agent-sdk/docs/design/2026-12-09-workspace-resolution-tree-view.md), [docs/notes/agent-harness.md](../../../docs/notes/agent-harness.md)
