@@ -607,7 +607,7 @@ public class SessionContextAssembler {
                 team.getWorkspaceRepoUrl(),
                 branch,
                 null,
-                branch,
+                null,
                 repoToken != null ? WORKSPACE_CREDENTIAL_REF : null);
         return new SessionOpenPayload.Workspace("git", source, null, null, null);
     }
