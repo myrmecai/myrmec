@@ -37,15 +37,18 @@ import ai.myrmec.engine.model.ModelStatus;
 import ai.myrmec.engine.registration.RegistrationKey;
 import ai.myrmec.engine.registration.RegistrationKeyRepository;
 import ai.myrmec.engine.secret.CredentialType;
+import ai.myrmec.engine.secret.Secret;
 import ai.myrmec.engine.secret.SecretBackend;
 import ai.myrmec.engine.secret.SecretPayload;
 import ai.myrmec.engine.secret.SecretRepository;
 import ai.myrmec.engine.secret.SecretService;
 import ai.myrmec.engine.secret.dto.CreateSecretRequest;
+import ai.myrmec.engine.secret.dto.UpdateSecretRequest;
 import ai.myrmec.engine.team.Team;
 import ai.myrmec.engine.team.TeamRepository;
 import ai.myrmec.engine.team.TeamService;
 import ai.myrmec.engine.team.dto.CreateTeamRequest;
+import ai.myrmec.engine.team.dto.UpdateTeamRequest;
 import ai.myrmec.engine.tool.RiskClass;
 import ai.myrmec.engine.tool.Tool;
 import ai.myrmec.engine.tool.ToolRepository;
@@ -101,6 +104,8 @@ public class OptionalDataSeedService {
     private static final String TEAMS_JSON = "seed-data/optional/teams.json";
     private static final String TOOLS_JSON = "seed-data/optional/tools.json";
     private static final String ASSISTANT_JSON = "seed-data/optional/assistant.json";
+    private static final String WORKSPACE_SECRET_NAME = "workspace-repo-token";
+    private static final String WORKSPACE_TOKEN_ENV = "MYRMEC_TEST_WORKSPACE_TOKEN";
 
     private final ModelProviderConfigRepository providerRepository;
     private final ModelRepository modelRepository;
@@ -136,7 +141,8 @@ public class OptionalDataSeedService {
         seedModels();
         seedTools();
         Map<String, UUID> profileIds = seedAgentProfiles();
-        Map<String, UUID> teamIds = seedTeams();
+        UUID workspaceCredentialSecretId = seedWorkspaceCredential();
+        Map<String, UUID> teamIds = seedTeams(workspaceCredentialSecretId);
         seedAgentHost();
         seedAssistant(profileIds, teamIds);
         log.info("Optional test data seeded ({} provider(s))", providerCodes.size());
@@ -333,20 +339,28 @@ public class OptionalDataSeedService {
      * @return map of team name → team id
      */
     @Transactional
-    public Map<String, UUID> seedTeams() {
+    public Map<String, UUID> seedTeams(UUID workspaceCredentialSecretId) {
+        WorkspaceSeedConfig workspace = WorkspaceSeedConfig.from(environment, workspaceCredentialSecretId);
+        String workspaceTeamName = loadAssistantSeed().assistant().team();
         List<TeamSeed> teams = loadTeamCatalog();
         Map<String, UUID> idsByName = new LinkedHashMap<>();
 
         for (TeamSeed seed : teams) {
             Team team = teamRepository.findByName(seed.name()).orElse(null);
+            boolean targetTeam = seed.name().equals(workspaceTeamName);
+
             if (team == null) {
                 CreateTeamRequest request = new CreateTeamRequest();
                 request.setName(seed.name());
                 request.setDescription(seed.description());
                 request.setAllowedServiceTypes(seed.allowedServiceTypes());
                 request.setGroupId(seed.groupId());
-                request.setWorkspaceRepoUrl(seed.workspaceRepoUrl());
-                request.setWorkspaceRepoBranch(seed.workspaceRepoBranch());
+                request.setWorkspaceRepoUrl(targetTeam && workspace.configured()
+                        ? workspace.repoUrl() : seed.workspaceRepoUrl());
+                request.setWorkspaceRepoBranch(targetTeam && workspace.configured()
+                        ? workspace.sourceBranch() : seed.workspaceRepoBranch());
+                request.setWorkspaceCredentialSecretId(targetTeam && workspace.configured()
+                        ? workspace.credentialSecretId() : null);
                 request.setAutoHitlOnDestructive(seed.autoHitlOnDestructive());
                 request.setAttachmentsEnabled(seed.attachmentsEnabled());
                 request.setAttachmentRetentionTtlDays(seed.attachmentRetentionTtlDays());
@@ -354,6 +368,20 @@ public class OptionalDataSeedService {
                 request.setAttachmentTypeAllowlist(seed.attachmentTypeAllowlist());
                 team = teamService.create(request);
                 log.info("Seeded team: {} ({})", team.getName(), team.getId());
+            } else if (targetTeam) {
+                UpdateTeamRequest request = new UpdateTeamRequest();
+                if (workspace.configured()) {
+                    request.setWorkspaceRepoUrl(workspace.repoUrl());
+                    request.setWorkspaceRepoBranch(workspace.sourceBranch());
+                    request.setWorkspaceCredentialSecretId(workspace.credentialSecretId() == null
+                            ? "" : workspace.credentialSecretId().toString());
+                } else {
+                    request.setWorkspaceRepoUrl("");
+                    request.setWorkspaceRepoBranch("main");
+                    request.setWorkspaceCredentialSecretId("");
+                }
+                team = teamService.update(team.getId(), request);
+                log.info("Reconciled workspace seed for team: {} ({})", team.getName(), team.getId());
             }
             idsByName.put(team.getName(), team.getId());
         }
@@ -673,6 +701,31 @@ public class OptionalDataSeedService {
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read model providers seed: " + PROVIDERS_JSON, e);
         }
+    }
+
+    @Transactional
+    public UUID seedWorkspaceCredential() {
+        String raw = env(WORKSPACE_TOKEN_ENV);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String token = raw.trim();
+        Secret existing = secretRepository.findGlobalByName(WORKSPACE_SECRET_NAME).orElse(null);
+        if (existing == null) {
+            CreateSecretRequest request = new CreateSecretRequest(
+                    WORKSPACE_SECRET_NAME,
+                    CredentialType.BEARER_TOKEN,
+                    SecretBackend.LOCAL,
+                    new SecretPayload.BearerToken(token));
+            return secretService.createGlobal(request, null).id();
+        }
+        if (existing.getType() != CredentialType.BEARER_TOKEN) {
+            throw new IllegalStateException(
+                    "Global secret 'workspace-repo-token' must be BEARER_TOKEN but was "
+                            + existing.getType());
+        }
+        return secretService.update(existing.getId(),
+                new UpdateSecretRequest(new SecretPayload.BearerToken(token))).id();
     }
 
     private String env(String name) {
