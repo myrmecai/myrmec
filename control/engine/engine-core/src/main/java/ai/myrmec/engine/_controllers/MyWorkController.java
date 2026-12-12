@@ -10,16 +10,24 @@ import ai.myrmec.engine.mywork.dto.MyContinueRow;
 import ai.myrmec.engine.mywork.dto.MyWorkSummaryResponse;
 import ai.myrmec.engine.mywork.dto.MyWorkflowRow;
 import ai.myrmec.engine.workflow.WorkflowStatus;
+import ai.myrmec.engine.workspace.WorkspaceQueryService;
+import ai.myrmec.engine.workspace.dto.ReviewCasToken;
+import ai.myrmec.engine.workspace.dto.ReviewMutationRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -40,6 +48,7 @@ import java.util.UUID;
 public class MyWorkController {
 
     private final MyWorkService myWorkService;
+    private final WorkspaceQueryService workspaceQueryService;
 
     @GetMapping("/summary")
     @Operation(summary = "Counters + first-run hints for every My Work tab")
@@ -103,5 +112,84 @@ public class MyWorkController {
             @RequestParam(required = false) MyArchivedRow.Type type,
             @RequestParam(required = false) String q) {
         return myWorkService.archived(authentication, teamIds, type, q);
+    }
+
+    /**
+     * Pull a shallow workspace tree. Returns 202 immediately; the SDK's
+     * interaction.response is broadcast to SSE as worktree.tree / worktree.error,
+     * correlated by the returned requestId.
+     */
+    @GetMapping("/workspace")
+    @Operation(summary = "Request a workspace tree page (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canView(#conversationId, authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceTree(
+            @RequestParam UUID conversationId,
+            @RequestParam(defaultValue = "") String parent,
+            @RequestParam(defaultValue = "1") int depth,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor) {
+        UUID requestId = workspaceQueryService.requestTree(conversationId, parent, depth, limit, cursor);
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    /** Pull a workspace text-search result set (result arrives over SSE). */
+    @GetMapping("/workspace/search")
+    @Operation(summary = "Request a workspace search (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canView(#conversationId, authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceSearch(
+            @RequestParam UUID conversationId,
+            @RequestParam String q,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor) {
+        UUID requestId = workspaceQueryService.requestSearch(conversationId, q, limit, cursor);
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    /** Pull a bounded workspace file-content snapshot (result arrives over SSE). */
+    @GetMapping("/workspace/file")
+    @Operation(summary = "Request workspace file content (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canView(#conversationId, authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceFile(
+            @RequestParam UUID conversationId,
+            @RequestParam String path) {
+        UUID requestId = workspaceQueryService.requestFile(conversationId, path);
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    @GetMapping("/workspace/review")
+    @Operation(summary = "Request live workspace review items (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canView(#conversationId, authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceReviewList(
+            @RequestParam UUID conversationId) {
+        UUID requestId = workspaceQueryService.requestReviewList(conversationId);
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    @GetMapping("/workspace/review/file")
+    @Operation(summary = "Request bounded base/agent review content (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canView(#conversationId, authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceReviewFile(
+            @RequestParam UUID conversationId,
+            @RequestParam String path) {
+        UUID requestId = workspaceQueryService.requestReviewFile(conversationId, path);
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    @PostMapping("/workspace/review/apply")
+    @Operation(summary = "Apply one or all reviewed files (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canEdit(#request.conversationId(), authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceReviewApply(
+            @RequestBody ReviewMutationRequest request) {
+        UUID requestId = workspaceQueryService.requestApply(request.conversationId(), request.tokens());
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    @PostMapping("/workspace/review/undo")
+    @Operation(summary = "Undo one or all reviewed files (result arrives over SSE)")
+    @PreAuthorize("@conversationAccess.canEdit(#request.conversationId(), authentication)")
+    public ResponseEntity<Map<String, Object>> workspaceReviewUndo(
+            @RequestBody ReviewMutationRequest request) {
+        UUID requestId = workspaceQueryService.requestUndo(request.conversationId(), request.tokens());
+        return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
     }
 }

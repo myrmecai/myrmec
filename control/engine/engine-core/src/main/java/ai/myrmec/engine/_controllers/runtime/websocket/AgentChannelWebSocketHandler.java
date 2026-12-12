@@ -27,13 +27,15 @@ import ai.myrmec.engine._protocol.payload.ExecutionDeltaPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionEventPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionFailedPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionInputRequestedPayload;
+import ai.myrmec.engine._protocol.payload.InteractionResponsePayload;
 import ai.myrmec.engine._protocol.payload.ExecutionPausedPayload;
 import ai.myrmec.engine._protocol.payload.MessageDeltaPayload;
 import ai.myrmec.engine._protocol.payload.ProtocolErrorPayload;
 import ai.myrmec.engine._protocol.payload.SessionCloseReason;
 import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.harness.runtime.run.HarnessRunService;
@@ -42,7 +44,7 @@ import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.inference.execution.ExecutionBridge;
-import ai.myrmec.engine.node.HostFrameRelayService;
+import ai.myrmec.engine.spi.transport.HostFrame;
 import ai.myrmec.engine.websocket.ChannelConnectionRegistry;
 import ai.myrmec.engine.websocket.ChannelTokenService;
 import ai.myrmec.engine.workflow.ConversationEventIngestionService;
@@ -82,11 +84,10 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
     private final HarnessRunService harnessRunService;
     private final ConversationTurnStateService turnStateService;
 
-	private final ConversationStreamBroker conversationStreamBroker;
+	private final MessageTransport transport;
 	private final ConversationEventIngestionService conversationEventIngestionService;
 	private final ExecutionBridge executionBridge;
 	private final AgentHostInstanceRepository instanceRepository;
-	private final HostFrameRelayService frameRelayService;
 
 	/** Terminal states for conversation turns (§8.5/8.6/8.8). */
 	private enum TerminalState { COMPLETED, FAILED, PAUSED, CANCELLED }
@@ -174,6 +175,17 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
         
         channelRegistry.register(open.sessionId(), socket);
 
+        // Register this replica as the agent-channel consumer so the transport
+        // resolves sendToAgent(sessionId) to this socket (socket affinity).
+        transport.bindAgentChannel(open.sessionId(), json -> {
+            try {
+                socket.sendMessage(new org.springframework.web.socket.TextMessage(json));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        });
+
         // Flush a queued execution.start now that the channel is bound (the
         // turn is dispatched once the channel is live, mirroring the mock).
         executionCommandSender.flushPendingStart(open.sessionId());
@@ -236,6 +248,7 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
                     + "socket) — not fatal", sessionId);
             return;
         }
+        transport.unbindAgentChannel(sessionId);
         log.warn("Dedicated channel lost for session {} ({}): FATAL (§22.8/D7) — "
                 + "closing the session via the existing close path", sessionId, status);
         try {
@@ -274,6 +287,7 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 		// other host→engine execution frames.
 		case HostProtocol.EXECUTION_APPROVAL_REQUESTED -> handleExecutionApprovalRequested(channelSocket, envelope);
 		case HostProtocol.EXECUTION_INPUT_REQUESTED -> handleExecutionInputRequested(channelSocket, envelope);
+		case HostProtocol.INTERACTION_RESPONSE -> handleInteractionResponse(channelSocket, envelope);
 		default -> sendError(channelSocket, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
 				"Frame type " + type + " is not permitted on the dedicated channel", false, "CONNECTION", null);
 		}
@@ -326,11 +340,83 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 			}
 			payload.put("at", Instant.now().toString());
 			String jsonFrame = objectMapper.writeValueAsString(WebSocketMessage.of(type, payload));
-			conversationStreamBroker.broadcast(sess.getRefId(), jsonFrame);
+			transport.sendToUser(UserFrame.raw(sess.getRefId(), jsonFrame));
 		} catch (Exception e) {
 			log.warn("{} broadcast for session {} failed: {}", type, sessionId, e.getMessage());
 		}
 	}
+
+	/**
+	 * Agent → engine reply to a session-level {@code interaction.request}.
+	 * Query results (workspace tree / search) are TRANSIENT: they are fanned
+	 * out to the conversation's SSE viewers via {@link MessageTransport} and
+	 * deliberately NOT ingested as durable events or conversation rows.
+	 * The SDK echoes {@code action} + {@code requestId}, so no pending-request
+	 * map is needed to choose the SSE frame type.
+	 */
+	private void handleInteractionResponse(WebSocketSession socket, HostProtocolEnvelope envelope) {
+		try {
+			Session sess = boundSession(socket, envelope);
+			if (sess == null || !"CONVERSATION".equals(sess.getServiceType())) {
+				sendError(socket, envelope.getMessageId(), HostProtocol.INVALID_STATE,
+						"interaction.response for unknown/non-conversation session", false, "SESSION", null);
+				return;
+			}
+			InteractionResponsePayload payload = objectMapper.treeToValue(
+					envelope.getPayload(), InteractionResponsePayload.class);
+			if (payload.action() == null) {
+				sendError(socket, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
+						"interaction.response requires an action", false, "SESSION", null);
+				return;
+			}
+
+			String type;
+			if (!payload.ok()) {
+				type = MessageType.WORKTREE_ERROR;
+			} else if (HostProtocol.WORKSPACE_ACTION_SEARCH.equals(payload.action())) {
+				type = MessageType.WORKTREE_SEARCH;
+			} else if (HostProtocol.WORKSPACE_ACTION_FILE.equals(payload.action())) {
+				type = MessageType.WORKTREE_FILE;
+			} else if (HostProtocol.WORKSPACE_ACTION_REVIEW_LIST.equals(payload.action())) {
+				type = MessageType.WORKTREE_REVIEW_LIST;
+			} else if (HostProtocol.WORKSPACE_ACTION_REVIEW_FILE.equals(payload.action())) {
+				type = MessageType.WORKTREE_REVIEW_FILE;
+			} else if (HostProtocol.WORKSPACE_ACTION_REVIEW_APPLY.equals(payload.action())) {
+				type = MessageType.WORKTREE_REVIEW_APPLY_RESULT;
+			} else if (HostProtocol.WORKSPACE_ACTION_REVIEW_UNDO.equals(payload.action())) {
+				type = MessageType.WORKTREE_REVIEW_UNDO_RESULT;
+			} else {
+				type = MessageType.WORKTREE_TREE;
+			}
+
+			Map<String, Object> body = new java.util.LinkedHashMap<>();
+			body.put("conversationId", sess.getRefId().toString());
+			body.put("sessionId", sess.getId().toString());
+			body.put("replyTo", payload.replyTo());
+			body.put("requestId", payload.requestId());
+			body.put("action", payload.action());
+			body.put("ok", payload.ok());
+			body.put("result", payload.result());
+			if (payload.error() != null && "RESOURCE_IN_USE".equals(payload.error().code())) {
+				body.put("errorCode", "RESOURCE_IN_USE");
+			} else if (payload.error() != null && "FORBIDDEN".equals(payload.error().code())) {
+				body.put("errorCode", "FORBIDDEN");
+			}
+			body.put("error", payload.error());
+			body.put("at", Instant.now().toString());
+
+			String json = objectMapper.writeValueAsString(WebSocketMessage.of(type, body));
+			transport.sendToUser(UserFrame.raw(sess.getRefId(), json));
+			acknowledge(socket, envelope.getMessageId(), sess.getId(), 0L);
+			log.debug("Bridged {} (action {}, requestId {}) to SSE for conversation {}",
+					type, payload.action(), payload.requestId(), sess.getRefId());
+		} catch (Exception e) {
+			log.warn("interaction.response bridge failed: {}", e.getMessage());
+			sendError(socket, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
+					"interaction.response payload invalid: " + e.getMessage(), false, "SESSION", null);
+		}
+	}
+
 	/** §8.2: host refused the dispatched turn — reset in-flight so the next message can dispatch. */
 	private void handleExecutionReject(WebSocketSession session, HostProtocolEnvelope envelope) {
 		UUID instanceId = (UUID) session.getAttributes().get(ATTR_HOST_INSTANCE_ID);
@@ -398,7 +484,7 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 			legacy.setDeltaIndex(payload.index());
 			legacy.setContent(payload.content());
 			String jsonFrame = objectMapper.writeValueAsString(WebSocketMessage.of(MessageType.MESSAGE_DELTA, legacy));
-			conversationStreamBroker.broadcast(sess.getRefId(), jsonFrame);
+			transport.sendToUser(UserFrame.raw(sess.getRefId(), jsonFrame));
 		} catch (Exception e) {
 			log.debug("Dropping execution.delta on parse failure: {}", e.getMessage());
 		}
@@ -689,14 +775,14 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 		envelope.setSessionId(sessionId);
 		try {
 			String json = objectMapper.writeValueAsString(envelope);
-			boolean delivered = frameRelayService.send(sessionId, hostInstanceId, json);
+			boolean delivered = transport.sendToHost(HostFrame.raw(hostInstanceId, json));
 			if (!delivered) {
 				log.warn(
 						"Session frame {} undeliverable for session {} (instance {}) — "
 								+ "engine failure/retry classification applies",
 						envelope.getType(), sessionId, hostInstanceId);
 			}
-		} catch (IOException e) {
+		} catch (Exception e) {
 			log.warn("Failed sending host frame to instance {}: {}", hostInstanceId, e.getMessage());
 		}
 	}

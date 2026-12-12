@@ -41,6 +41,8 @@ public final class HostProtocol {
     public static final String SESSION_OFFER = "session.offer";
     public static final String SESSION_ACCEPT = "session.accept";
     public static final String SESSION_REJECT = "session.reject";
+    /** Host → engine: Agent.init failed after the offer was accepted. */
+    public static final String SESSION_INIT_FAILED = "session.init.failed";
     public static final String SESSION_OPEN = "session.open";
     public static final String SESSION_OPENED = "session.opened";
     public static final String SESSION_CLOSE = "session.close";
@@ -75,6 +77,19 @@ public final class HostProtocol {
      * (one-in-flight); the payload is {@code InteractionMessagePayload}.
      */
     public static final String INTERACTION_MESSAGE = "interaction.message";
+
+    /** Session-level interaction request (status/todos/hold/continue + workspace queries). */
+    public static final String INTERACTION_REQUEST = "interaction.request";
+    /** The matching agent → engine response, correlated by {@code replyTo}. */
+    public static final String INTERACTION_RESPONSE = "interaction.response";
+    /** Workspace actions carried in {@code InteractionRequestPayload.action}. */
+    public static final String WORKSPACE_ACTION_TREE = "workspace.tree";
+    public static final String WORKSPACE_ACTION_SEARCH = "workspace.search";
+    public static final String WORKSPACE_ACTION_FILE = "workspace.file";
+    public static final String WORKSPACE_ACTION_REVIEW_LIST = "workspace.review.list";
+    public static final String WORKSPACE_ACTION_REVIEW_FILE = "workspace.review.file";
+    public static final String WORKSPACE_ACTION_REVIEW_APPLY = "workspace.review.apply";
+    public static final String WORKSPACE_ACTION_REVIEW_UNDO = "workspace.review.undo";
 
     // ---- Session interaction + temporary hold (§22 catalogue, §22.3) ----
     // All eight ride the session's dedicated Agent Channel; identity rules and

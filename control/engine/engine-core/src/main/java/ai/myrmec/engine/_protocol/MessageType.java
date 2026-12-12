@@ -257,4 +257,21 @@ public final class MessageType {
      * payloadJson, expiresAt }.
      */
     public static final String INPUT_REQUEST = "input.request";
+
+    /** Engine → UI SSE viewers. Result of a workspace tree query. */
+    public static final String WORKTREE_TREE = "worktree.tree";
+    /** Engine → UI SSE viewers. Result of a workspace search query. */
+    public static final String WORKTREE_SEARCH = "worktree.search";
+    /** Engine → UI SSE viewers. Result of a workspace file-content query. */
+    public static final String WORKTREE_FILE = "worktree.file";
+    /** Engine → UI SSE viewers. A workspace query failed or the sandbox is unreachable. */
+    public static final String WORKTREE_ERROR = "worktree.error";
+    /** Engine → UI SSE viewers. Current live review items. */
+    public static final String WORKTREE_REVIEW_LIST = "worktree.review.list";
+    /** Engine → UI SSE viewers. Bounded review content and diff. */
+    public static final String WORKTREE_REVIEW_FILE = "worktree.review.file";
+    /** Engine → UI SSE viewers. Result of applying review tokens. */
+    public static final String WORKTREE_REVIEW_APPLY_RESULT = "worktree.review.apply.result";
+    /** Engine → UI SSE viewers. Result of undoing review tokens. */
+    public static final String WORKTREE_REVIEW_UNDO_RESULT = "worktree.review.undo.result";
 }
