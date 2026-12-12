@@ -135,7 +135,7 @@ The agent edits only `agentWorktreePath`. `baseWorktreePath` is never exposed as
 
 ### 5.3 Turn completion and review refresh
 
-`execution.complete` triggers the UI to request `workspace.review.list`. The SDK computes the live diff and returns review items with CAS tokens. The UI may also request a manual refresh. Review items remain in the workspace area across turns without any state transition.
+The UI's existing terminal SSE event `message.complete` triggers the UI to request `workspace.review.list`. The SDK computes the live diff and returns review items with CAS tokens. The UI may also request a manual refresh. Review items remain in the workspace area across turns without any state transition.
 
 ### 5.4 Apply one or all
 
@@ -238,7 +238,7 @@ Engine `HostProtocol` action constants mirror those strings. Engine `MessageType
 | `WorktreeFileReader` | Read bounded agent-side file content, rooted at `agentWorktreePath` |
 | Engine `WorkspaceQueryService` / `MyWorkController` | Validate conversation/session, mint `requestId`, forward review commands to the live session |
 | Engine `AgentChannelWebSocketHandler` | Route `interaction.response` actions to `worktree.*` SSE frames |
-| MyWork client / workspace store | Request lists, render Review Items, issue apply/undo, refresh after results and `execution.complete`, disable commit while pending |
+| MyWork client / workspace store | Request lists, render Review Items, issue apply/undo, refresh after results and the UI's terminal SSE event `message.complete`, disable commit while pending |
 
 ---
 
@@ -273,7 +273,7 @@ Engine tests:
 
 MyWork tests:
 
-- Review Item refresh after `execution.complete`.
+- Review Item refresh after the UI's terminal SSE event `message.complete`.
 - Apply/undo removes resolved paths.
 - No-op leaves pending paths visible across turns.
 - Commit disabled while review list is non-empty.
@@ -283,7 +283,7 @@ Manual validation with a MANAGED host:
 
 1. Start a session with a seeded `git` workspace.
 2. Edit a file through the agent.
-3. Confirm the file appears in Review Items after `execution.complete`.
+3. Confirm the file appears in Review Items after `message.complete`.
 4. Review, apply one, undo another, leave another pending.
 5. Give a further instruction that edits the same and new files.
 6. Confirm the live diff reflects the current bytes.
@@ -323,3 +323,15 @@ Internal consistency: all sections use two Git worktrees, live base-vs-agent has
 Scope check: one implementation plan can cover SDK worktree management/review service, engine REST/SSE actions, and MyWork review UI.
 
 Ambiguity check: apply and undo semantics, deleted/added files, binary/oversized behavior, no-op persistence, continued edits across turns, optional runtime source fields, target-branch deferral, and commit gating are explicit.
+
+
+---
+
+## 11. Pre-flight execution amendments (2026-12-12)
+
+These amendments were approved before implementation planning handoff and govern the implementation plan:
+
+1. Work may proceed in place in the existing repositories with explicit human consent; no isolated development worktree is created for the implementation session. Preserve all pre-existing uncommitted changes and stage only files named by the active task.
+2. The UI refreshes the live review list on its existing terminal SSE event `message.complete`; no new engine `execution.complete` SSE frame is added for this workflow.
+3. Review list and review file endpoints use `@conversationAccess.canView(...)`; the mutating apply/undo endpoints use `@conversationAccess.canEdit(...)`.
+4. The existing `git_commit` tool is blocked while the live base-vs-agent diff is non-empty. When that diff is empty, the existing commit tool may run; no new commit or push command is introduced in this phase.

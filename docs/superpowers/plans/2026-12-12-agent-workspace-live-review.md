@@ -21,7 +21,7 @@
 - `sourceBaseCommit` and `targetBranch` remain optional runtime fields. A missing `sourceBaseCommit` means branch checkout from `sourceBranch`. A missing `targetBranch` means the local checkout branch is `sourceBranch`; target-branch selection is deferred to the later explicit commit command.
 - No Team schema changes, no `harness_run` changes, no new database tables, and no `ERD.mmd` update.
 - No `git add`, `git commit`, `git push`, branch update, or `targetBranch` selection is performed by apply/undo.
-- The first implementation phase specifies a pure commit gate but does not implement a new commit or push command. The existing `git_commit` tool remains registered, but its callback checks the live diff first: with pending items it returns `Commit blocked: Apply or undo pending files first.`; with an empty diff it returns `Commit blocked: commit is not implemented until all review items are applied or undone.` This prevents the model from bypassing the gate by skipping the required review-service callback.
+- The first implementation phase specifies a pure commit gate and does not implement a new commit or push command. The existing `git_commit` tool remains registered, but its callback checks the live diff first: with pending items it returns `Commit blocked: Apply or undo pending files first.`; with an empty diff, the existing commit tool may run. This prevents commits while review items are pending without introducing a new commit command.
 - Both worktrees start from the same concrete `baseCommitSha`; when `sourceBaseCommit` is absent, `WorkspaceChecker` fetches `sourceBranch`, resolves it to a commit SHA, and uses that SHA for both worktrees.
 - Private-repo credentials continue to use sealed `WORKSPACE_TOKEN` resolution and Git `http.extraHeader` environment injection; tokens never appear in URLs, command arguments, logs, errors, or SSE payloads.
 - Worktree preparation failure follows `session.init.failed` and closes the allocation with `INITIALIZATION_FAILED`; no half-open workspace is exposed to tools.
@@ -56,7 +56,7 @@
 - Create `agent-sdk/src/agent/workspace/WorktreeReviewErrors.ts`: typed `ReviewStaleError` and `ReviewForbiddenError` with stable `RESOURCE_IN_USE` / `FORBIDDEN` codes.
 - Modify `agent-sdk/src/agent/agent.ts`: initialize worktrees in `Agent.init()`, root tree/file readers at `agentWorktreePath`, and answer four review interaction actions.
 - Modify `agent-sdk/src/agent/execution/SessionContext.ts`: derive `cwd` from `agentWorktreePath ?? repoPath` and pass a `WorktreeReviewService` into `createGitTools` only when both worktrees exist.
-- Modify `agent-sdk/src/agent/tools/gitTools.ts`: accept an optional `WorktreeReviewService`; refuse `git_commit` while the live diff is non-empty and refuse it unconditionally in this phase with a clear user-facing message.
+- Modify `agent-sdk/src/agent/tools/gitTools.ts`: accept a required `WorktreeReviewService`; refuse `git_commit` while the live diff is non-empty and allow the existing commit behavior when that diff is empty.
 - Modify `agent-sdk/src/protocol/common.ts`, `agent-sdk/src/protocol/agentFrames.ts`: add four review action constants and widen the interaction-action schema.
 - Create `agent-sdk/src/agent/workspace/WorktreeReviewTypes.ts`: shared review item, CAS token, list/file/apply/undo result types; the SDK commit gate is computed from `list()` without a protocol action.
 - Create/modify co-located Vitest files for all new/changed SDK behavior.
@@ -68,7 +68,7 @@
 - Modify `myrmec/control/engine/engine-core/src/main/java/ai/myrmec/engine/workspace/WorkspaceQueryService.java`: add four request methods, DTO validation, bounded token/path lists, and `requestId` correlation.
 - Create `myrmec/control/engine/engine-core/src/main/java/ai/myrmec/engine/workspace/dto/ReviewCasToken.java`: request DTO for one CAS token.
 - Create `myrmec/control/engine/engine-core/src/main/java/ai/myrmec/engine/workspace/dto/ReviewMutationRequest.java`: request DTO for apply/undo.
-- Modify `myrmec/control/engine/engine-core/src/main/java/ai/myrmec/engine/_controllers/MyWorkController.java`: add `GET /review`, `GET /review/file`, `POST /review/apply`, and `POST /review/undo` endpoints with `@PreAuthorize("@conversationAccess.canView(#conversationId, authentication)")`.
+- Modify `myrmec/control/engine/engine-core/src/main/java/ai/myrmec/engine/_controllers/MyWorkController.java`: add `GET /review`, `GET /review/file`, `POST /review/apply`, and `POST /review/undo` endpoints; read endpoints use `@conversationAccess.canView(...)`, and apply/undo use `@conversationAccess.canEdit(...)`.
 - Modify `myrmec/control/engine/engine-core/src/main/java/ai/myrmec/engine/_controllers/runtime/websocket/AgentChannelWebSocketHandler.java`: map review actions to review SSE frame types; map stale-CAS errors to `RESOURCE_IN_USE` and forbidden errors to `FORBIDDEN`.
 - Modify/add JUnit tests in `myrmec/control/engine/engine-core/src/test/java/ai/myrmec/engine/workspace/WorkspaceQueryServiceTest.java` and a new controller/handler mapping test.
 
@@ -77,7 +77,7 @@
 - Modify `packages/mywork/src/client/types.ts`: add `ReviewItem`, `ReviewCasToken`, `ReviewListSnapshot`, `ReviewFileSnapshot`, `ReviewMutationResult`, and extend `WorkspaceFrame`.
 - Modify `packages/mywork/src/client/mywork-client.ts`: add `workspaceReview`, `workspaceReviewFile`, `workspaceApply`, and `workspaceUndo`.
 - Modify `packages/mywork/src/hooks/workspacePaneState.ts`: replace `changes: ChangeEntry[]` with `reviewItems: ReviewItem[]` plus `commitAllowed`, `reviewLoading`, `reviewError`, pending review requests, and pure frame reducers.
-- Modify `packages/mywork/src/hooks/useWorkspacePane.ts`: request review list on mount, after `execution.complete`, after apply/undo results, and manually; add `applyReview`, `undoReview`, `refreshReview`, and derive `commitAllowed` from the live review list.
+- Modify `packages/mywork/src/hooks/useWorkspacePane.ts`: request review list on mount, after the UI's terminal SSE event `message.complete`, after apply/undo results, and manually; add `applyReview`, `undoReview`, `refreshReview`, and derive `commitAllowed` from the live review list.
 - Modify `packages/mywork/src/components/workspace/WorkspaceExplorer.tsx`: render live Review Items with per-item Apply/Undo and Apply All/Undo All/Refresh controls; preserve no-op pending behavior.
 - Modify `packages/mywork/src/components/workspace/DiffViewer.tsx`: render `ReviewFileSnapshot` base/agent text and unified diff, binary/truncated/error/loading states.
 - Modify `packages/mywork/src/components/workspace/WorkspacePane.tsx`: pass review file content/diff into `DiffViewer`; keep existing splitter/tab behavior unchanged.
@@ -1053,11 +1053,11 @@ describe("git_commit review gate", () => {
     expect(service.list).toHaveBeenCalledOnce();
   });
 
-  it("refuses to commit in this phase even when the live diff is empty", async () => {
+  it("allows the existing commit tool when the live diff is empty", async () => {
     const service = reviewService([]);
     const [, commit] = createGitTools({ checkoutPath: "/agent", reviewService: service });
-    const result = await commit.invoke({ message: "feat: still blocked" });
-    expect(result).toContain("commit is not implemented until all review items are applied or undone.");
+    const result = await commit.invoke({ message: "feat: gate clear" });
+    expect(result).toContain("Nothing to commit (working tree clean)");
     expect(service.list).toHaveBeenCalledOnce();
   });
 });
@@ -1362,10 +1362,10 @@ At the top of the `gitCommit` tool callback, before `git status`:
           pending.map((item) => `- ${item.path}`).join("\n")
         }`;
       }
-      return "Commit blocked: commit is not implemented until all review items are applied or undone.";
+
 ```
 
-The final `return` exits the callback in this phase. Delete the legacy `git status`/`git add`/`git commit` body from `gitCommit`; leave `git_create_branch` and `git_push` unchanged. This satisfies the no-commit first phase and cannot be bypassed because `reviewService` is required.
+Keep the legacy `git status`/`git add`/`git commit` body after the pending-items gate; leave `git_create_branch` and `git_push` unchanged. This blocks commits while review items are pending and allows the existing commit tool when the live diff is empty. `reviewService` is required so the gate cannot be bypassed.
 
 - [ ] **Step 8: Root the agent backend/cwd at `agentWorktreePath` and inject the review service**
 
@@ -2067,7 +2067,7 @@ Add methods after `workspaceFile(...)`:
 
     @PostMapping("/workspace/review/apply")
     @Operation(summary = "Apply one or all reviewed files (result arrives over SSE)")
-    @PreAuthorize("@conversationAccess.canView(#request.conversationId(), authentication)")
+    @PreAuthorize("@conversationAccess.canEdit(#request.conversationId(), authentication)")
     public ResponseEntity<Map<String, Object>> workspaceReviewApply(
             @RequestBody ReviewMutationRequest request) {
         UUID requestId = workspaceQueryService.requestApply(request.conversationId(), request.tokens());
@@ -2076,7 +2076,7 @@ Add methods after `workspaceFile(...)`:
 
     @PostMapping("/workspace/review/undo")
     @Operation(summary = "Undo one or all reviewed files (result arrives over SSE)")
-    @PreAuthorize("@conversationAccess.canView(#request.conversationId(), authentication)")
+    @PreAuthorize("@conversationAccess.canEdit(#request.conversationId(), authentication)")
     public ResponseEntity<Map<String, Object>> workspaceReviewUndo(
             @RequestBody ReviewMutationRequest request) {
         UUID requestId = workspaceQueryService.requestUndo(request.conversationId(), request.tokens());
@@ -2535,7 +2535,7 @@ No commit yet; Tasks 6 and 7 form one independently compiling UI deliverable.
 - Consumes: client methods and reducer from Task 6; engine `worktree.review.*` and `worktree.error` SSE frames.
 - Produces:
   - `UseWorkspacePaneResult.refreshReview()`, `applyReview(tokens)`, `undoReview(tokens)`, `reviewFile(path)`, `commitAllowed`.
-  - Review list refresh on mount, after `execution.complete`, and after apply/undo results.
+  - Review list refresh on mount, after the UI's terminal SSE event `message.complete`, and after apply/undo results.
   - Review Items with Apply/Undo per item, Apply All/Undo All/Refresh, and no-op persistence.
   - `DiffViewer` renders `ReviewFileSnapshot` base/agent contents and unified diff.
 
@@ -2639,10 +2639,10 @@ Use `id!` only inside closures guarded by `sendReview`'s `if (id === null) retur
 
 The existing root-tree cold-start retry remains unchanged. If a review-list request is rejected because the session channel is not live yet, retry it with the same bounded 12-attempt / 5-second pattern used by `loadRoot`; do not create a second SSE subscription.
 
-Extend `handleFrame` accepted types to every `worktree.review.*` plus `worktree.error`. For `execution.complete`, call `void refreshReviewRef.current()` before returning `false`; do not consume the frame because the chat reducer also needs it:
+Extend `handleFrame` accepted types to every `worktree.review.*` plus `worktree.error`. For the UI's terminal SSE event `message.complete`, call `void refreshReviewRef.current()` before returning `false`; do not consume the frame because the chat reducer also needs it. Because `useChatStream` currently forwards only `worktree.*` frames to `onRawFrame`, also forward `message.complete` to the raw tap before calling `applyChatFrame`:
 
 ```ts
-    if (frame.type === "execution.complete") void refreshReviewRef.current();
+    if (frame.type === "message.complete") void refreshReviewRef.current();
 ```
 
 In the `setState` reducer inside `handleFrame`:
@@ -2898,7 +2898,7 @@ Add to `WorkspacePane.module.css`:
 
 - [ ] **Step 9: Update `useWorkspacePane` frame filtering**
 
-Ensure `handleFrame` returns `false` for `execution.complete` after scheduling the refresh, and returns `true` only for `worktree.*` frames. Keep the existing `Chat.tsx` raw tap unchanged; `useChatStream` must continue passing `execution.complete` to `applyChatFrame`.
+Ensure `handleFrame` returns `false` for `message.complete` after scheduling the refresh, and returns `true` only for `worktree.*` frames. Keep the existing `Chat.tsx` raw tap unchanged; `useChatStream` must continue passing `message.complete` to `applyChatFrame`.
 
 - [ ] **Step 10: Verify UI**
 
@@ -3048,12 +3048,12 @@ Run only after all automated verification passes and a MANAGED host with a seede
 1. Start a session with a seeded `git` workspace.
 2. Confirm `gitDir`, `base`, and `agent` exist under `<workspaceRoot>/sessions/<sessionId>/repos/<repoKey>/` and both worktrees start at the same concrete SHA.
 3. Edit one existing file, add one file, and delete one file through the agent; confirm tools and tree/file reads are rooted at `agent`.
-4. Confirm `execution.complete` refreshes Review Items and that all three paths appear with `ADDED`, `MODIFIED`, and `DELETED` markers.
+4. Confirm `message.complete` refreshes Review Items and that all three paths appear with `ADDED`, `MODIFIED`, and `DELETED` markers.
 5. Open each item; confirm bounded base/agent content and a unified diff for text, and a binary notice for binary files.
 6. Apply one, undo one, and leave one pending; confirm Apply All/Undo All control the remaining list; confirm no `git add`, `git commit`, `git push`, or remote contact occurs.
 7. Give a further instruction that edits the same pending file and a new file; confirm the live list reflects current bytes and the no-op item remains visible until it changes.
 8. Invoke `git_commit` through the agent while any item is pending; confirm the tool result contains `Apply or undo pending files first.` and no commit is created.
-9. Apply or undo all pending items; invoke `git_commit` again; confirm the tool result contains `commit is not implemented until all review items are applied or undone.` and still no commit is created.
+9. Apply or undo all pending items; invoke `git_commit` again; confirm the existing commit tool is no longer blocked by pending review items. Do not require a successful commit for phase-one validation.
 10. Confirm no token, Authorization header, or Git env secret appears in browser network frames, engine logs, or error messages.
 
 No test uses a real private repository or real secret material.
@@ -3072,4 +3072,4 @@ Spec coverage: §3 two-worktree layout is Tasks 1–2; §3.3 no ledger and CAS i
 
 Scope check: one implementation plan covers SDK worktree management/review service, engine REST/SSE actions, and MyWork review UI. No database schema, ERD, LOCAL mutation, multi-repo, commit/push implementation, target-branch prompt, or durable review ledger is added. A post-commit agent reset helper is specified for the later commit phase but no new commit command invokes it here.
 
-Ambiguity check: apply and undo semantics, added/modified/deleted files, binary/oversized behavior, no-op persistence, continued edits across turns, optional runtime source fields, target-branch deferral, and commit gating are explicit. The first phase does not implement a new commit command; the existing `git_commit` tool is blocked while the live diff is non-empty and remains blocked after an empty diff because commit itself is a non-goal in this phase.
+Ambiguity check: apply and undo semantics, added/modified/deleted files, binary/oversized behavior, no-op persistence, continued edits across turns, optional runtime source fields, target-branch deferral, and commit gating are explicit. The first phase does not implement a new commit command; the existing `git_commit` tool is blocked while the live diff is non-empty and is permitted to run through its existing behavior when that diff is empty.
