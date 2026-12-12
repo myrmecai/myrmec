@@ -182,9 +182,6 @@ public class Conversation {
     @Column(name = "context_snapshot", columnDefinition = "jsonb")
     private ai.myrmec.engine.harness.runtime.context.ContextSnapshot contextSnapshot;
 
-    @Column(name = "current_session_id")
-    private UUID currentSessionId;
-
     @PrePersist
     void onCreate() {
         createdAt = Instant.now();

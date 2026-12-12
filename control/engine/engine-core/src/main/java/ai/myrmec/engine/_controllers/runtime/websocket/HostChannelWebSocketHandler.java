@@ -28,6 +28,7 @@ import ai.myrmec.engine._protocol.payload.HostResumePayload;
 import ai.myrmec.engine._protocol.payload.ProtocolErrorPayload;
 import ai.myrmec.engine._protocol.payload.SessionAcceptPayload;
 import ai.myrmec.engine._protocol.payload.SessionClosedPayload;
+import ai.myrmec.engine._protocol.payload.SessionInitFailedPayload;
 import ai.myrmec.engine._protocol.payload.SessionOfferPayload;
 import ai.myrmec.engine._protocol.payload.SessionOpenPayload;
 import ai.myrmec.engine._protocol.payload.SessionOpenedPayload;
@@ -42,7 +43,8 @@ import ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender;
 import ai.myrmec.engine.harness.runtime.run.HarnessRunService;
 import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
-import ai.myrmec.engine.node.HostFrameRelayService;
+import ai.myrmec.engine.spi.transport.HostFrame;
+import ai.myrmec.engine.spi.transport.MessageTransport;
 import ai.myrmec.engine.node.NodeRegistryService;
 import ai.myrmec.engine.spi.crypto.EncryptionService;
 import ai.myrmec.engine.websocket.ChannelConnectionRegistry;
@@ -73,7 +75,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 	private final NodeRegistryService nodeRegistryService;
 
 	private final SessionRepository sessionRepository;
-	private final HostFrameRelayService frameRelayService;
+	private final MessageTransport transport;
 	private final EncryptionService encryptionService;
 	private final HostResumeReconcileService resumeReconcileService;
 	private final HarnessRunService harnessRunService;
@@ -103,7 +105,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 	public HostChannelWebSocketHandler(ObjectMapper objectMapper, AgentHostRepository agentHostRepository,
 			HostConnectionManager connectionManager, ChannelConnectionRegistry channelRegistry,
 			NodeRegistryService nodeRegistryService, SessionRepository sessionRepository,
-			HostFrameRelayService frameRelayService, EncryptionService encryptionService,
+			MessageTransport transport, EncryptionService encryptionService,
 			HostResumeReconcileService resumeReconcileService, HarnessRunService harnessRunService,
 			ExecutionCommandSender executionCommandSender, AgentHostInstanceRepository instanceRepository, SessionAllocator sessionAllocator) {
 		super();
@@ -114,7 +116,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		this.nodeRegistryService = nodeRegistryService;
 		this.sessionRepository = sessionRepository;
 
-		this.frameRelayService = frameRelayService;
+		this.transport = transport;
 		this.encryptionService = encryptionService;
 		this.resumeReconcileService = resumeReconcileService;
 		this.harnessRunService = harnessRunService;
@@ -170,6 +172,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		case HostProtocol.HOST_CAPACITY -> handleHostCapacity(session, envelope);
 		case HostProtocol.SESSION_ACCEPT -> handleSessionAccept(session, envelope);
 		case HostProtocol.SESSION_REJECT -> handleSessionReject(session, envelope);
+		case HostProtocol.SESSION_INIT_FAILED -> handleSessionInitFailed(session, envelope);
 		case HostProtocol.SESSION_OPENED -> handleSessionOpened(session, envelope);
 		case HostProtocol.SESSION_CLOSED -> handleSessionClosed(session, envelope);
 		case HostProtocol.SESSION_OFFER, HostProtocol.SESSION_OPEN, HostProtocol.SESSION_CLOSE ->
@@ -272,7 +275,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 			// §20 (A3): the socket now lives on THIS replica — re-stamp the
 			// routing node so peer relays target the current owner.
 			instance.rehomeTo(nodeRegistryService.getSelfNodeId());
-			instance = instanceRepository.saveAndFlush(instance);
+			instanceRepository.saveAndFlush(instance);
 			log.info("host.open replay for host {} answered with existing instance {}", hostId, instance.getId());
 		} else {
 			// New run: supersede any previous live instance of THIS host (§2.3).
@@ -294,13 +297,15 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 			pskKeyId = UUID.randomUUID();
 			pskBase64 = java.util.Base64.getEncoder().encodeToString(psk);
 			instance.setPsk(pskKeyId, encryptionService.encrypt(pskBase64));
-			instance = instanceRepository.saveAndFlush(instance);
+			instanceRepository.saveAndFlush(instance);
 			log.info("host.open created instance {} for host {} (pool {}, key {})", instance.getId(), hostId, effective,
 					pskKeyId);
 		}
 
 		session.getAttributes().put(ATTR_HOST_INSTANCE_ID, instance.getId());
 		connectionManager.register(instance.getId(), session, Map.of("sessionInteraction", sessionInteraction));
+		transport.bindHostChannel(instance.getId(),
+				json -> connectionManager.sendRawMessage(instance.getId(), json));
 
 		send(session, HostProtocolEnvelope.reply(HostProtocol.HOST_OPENED, envelope.getMessageId(),
 				new HostOpenedPayload(instance.getId(), HostProtocol.SUPPORTED_VERSION, effective,
@@ -356,6 +361,8 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		// The re-adopted instance is this socket's identity from here on.
 		session.getAttributes().put(ATTR_HOST_INSTANCE_ID, instance.getId());
 		connectionManager.register(instance.getId(), session);
+		transport.bindHostChannel(instance.getId(),
+				json -> connectionManager.sendRawMessage(instance.getId(), json));
 
 		HostProtocolEnvelope reply = HostProtocolEnvelope.reply(HostProtocol.HOST_RECONCILE, envelope.getMessageId(),
 				new HostResumePayload.ReconcilePayload(instance.getId(), decisions), objectMapper);
@@ -373,8 +380,11 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 	 */
 	@Override
 	public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-		connectionManager.unregister(session);
 		Object instanceId = session.getAttributes().get(ATTR_HOST_INSTANCE_ID);
+		if (instanceId instanceof UUID id) {
+			transport.unbindHostChannel(id);
+		}
+		connectionManager.unregister(session);
 		if (instanceId instanceof UUID id) {
 			String dropReason = CloseStatus.NORMAL.equals(status) ? "DISCONNECT" : "ABNORMAL_DISCONNECT";
 			instanceRepository.findById(id).ifPresent(instance -> {
@@ -501,6 +511,30 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		}
 	}
 
+	/** Host-local Agent.init failure for an already-accepted session. */
+	private void handleSessionInitFailed(WebSocketSession session, HostProtocolEnvelope envelope) {
+		UUID instanceId = (UUID) session.getAttributes().get(ATTR_HOST_INSTANCE_ID);
+		if (instanceId == null) {
+			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_STATE,
+					"session.init.failed before host.opened", false, "SESSION", null);
+			return;
+		}
+		UUID sessionId = envelope.getSessionId();
+		if (sessionId == null) {
+			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE, "sessionId is required", false,
+					"SESSION", null);
+			return;
+		}
+		try {
+			var failed = objectMapper.treeToValue(envelope.getPayload(), SessionInitFailedPayload.class);
+			harnessRunService.onSessionInitFailed(sessionId, failed, instanceId);
+			acknowledge(session, envelope.getMessageId(), sessionId, 0L);
+		} catch (Exception e) {
+			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
+					"session.init.failed payload invalid: " + e.getMessage(), false, "SESSION", null);
+		}
+	}
+
 	/** §7.4/§19.1: context installed — mint the Agent row, flip ACTIVE. */
 	private void handleSessionOpened(WebSocketSession session, HostProtocolEnvelope envelope) {
 		UUID instanceId = (UUID) session.getAttributes().get(ATTR_HOST_INSTANCE_ID);
@@ -573,9 +607,9 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		// the NON_NULL envelope drops it otherwise and the host rejects the frame.
 		envelope.setSessionId(sessionId);
 		try {
-			return frameRelayService.sendControl(session.getHostInstanceId(),
-					objectMapper.writeValueAsString(envelope));
-		} catch (IOException e) {
+			return transport.sendToHost(
+					HostFrame.raw(session.getHostInstanceId(), objectMapper.writeValueAsString(envelope)));
+		} catch (Exception e) {
 			log.warn("Failed sending session.offer to instance {}: {}", session.getHostInstanceId(), e.getMessage());
 			return false;
 		}

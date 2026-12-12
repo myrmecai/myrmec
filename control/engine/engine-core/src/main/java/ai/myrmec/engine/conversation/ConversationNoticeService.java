@@ -1,8 +1,9 @@
 package ai.myrmec.engine.conversation;
 
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -44,7 +45,7 @@ public class ConversationNoticeService {
 
     private final ConversationService conversationService;
     private final ConversationMessageRepository messageRepository;
-    private final ConversationStreamBroker conversationStreamBroker;
+    private final MessageTransport transport;
     private final ObjectMapper objectMapper;
 
     /**
@@ -103,8 +104,8 @@ public class ConversationNoticeService {
             envelope.put("type", "history.message");
             envelope.put("payload", payload);
 
-            conversationStreamBroker.broadcast(
-                    notice.getConversationId(), objectMapper.writeValueAsString(envelope));
+            transport.sendToUser(UserFrame.raw(
+                    notice.getConversationId(), objectMapper.writeValueAsString(envelope)));
         } catch (Exception e) {
             // Persistence already succeeded; a broadcast failure just means the
             // notice surfaces on the viewer's next refetch instead of live.

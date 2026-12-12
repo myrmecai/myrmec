@@ -9,7 +9,8 @@ import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
 import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
 import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
-import ai.myrmec.engine.node.HostFrameRelayService;
+import ai.myrmec.engine.spi.transport.AgentFrame;
+import ai.myrmec.engine.spi.transport.MessageTransport;
 import ai.myrmec.engine.websocket.ChannelConnectionRegistry;
 import ai.myrmec.engine.workflow.ExecutionEvent;
 import ai.myrmec.engine.workflow.ExecutionEventRepository;
@@ -47,7 +48,7 @@ public class DurableEventReplayService {
     private final SessionRepository sessionRepository;
     private final SessionExecutionRepository executionRepository;
     private final ExecutionEventRepository eventRepository;
-    private final HostFrameRelayService frameRelayService;
+    private final MessageTransport transport;
     private final ChannelConnectionRegistry channelRegistry;
     private final ObjectMapper objectMapper;
 
@@ -129,8 +130,8 @@ public class DurableEventReplayService {
                 objectMapper);
         envelope.setSessionId(session.getId());
         try {
-            boolean sent = frameRelayService.send(session.getId(), session.getHostInstanceId(),
-                    objectMapper.writeValueAsString(envelope));
+            boolean sent = transport.sendToAgent(
+                    AgentFrame.raw(session.getId(), objectMapper.writeValueAsString(envelope)));
             log.info("REPLAY_WINDOW_EXPIRED notice for session {} (cursor {}, lowest retained {}) — {}",
                     session.getId(), cursor, lowestRetained, sent ? "sent" : "undeliverable");
         } catch (Exception e) {
@@ -165,8 +166,8 @@ public class DurableEventReplayService {
         envelope.setSessionId(session.getId());
         envelope.setSequence(event.getSequenceNumber().intValue());
         try {
-            return frameRelayService.send(session.getId(), session.getHostInstanceId(),
-                    objectMapper.writeValueAsString(envelope));
+            return transport.sendToAgent(
+                    AgentFrame.raw(session.getId(), objectMapper.writeValueAsString(envelope)));
         } catch (Exception e) {
             log.warn("Replay send failed for event {} (session {}): {}",
                     event.getId(), session.getId(), e.getMessage());

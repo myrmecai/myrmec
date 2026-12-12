@@ -1,2 +1,3 @@
 ai.myrmec.engine.license.LicenseAutoConfiguration
 ai.myrmec.engine._system.crypto.CryptoAutoConfiguration
+ai.myrmec.engine.transport.TransportAutoConfiguration

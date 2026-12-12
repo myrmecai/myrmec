@@ -2,7 +2,6 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.inference.execution.interaction;
 
-import ai.myrmec.engine.node.NodeTransport;
 import ai.myrmec.engine.workflow.ExecutionEvent;
 import ai.myrmec.engine.workflow.ExecutionEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,9 +21,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * Task 9 (plan §3.5/§4): the execution-keyed stream broker — the §4
- * subscriber ALGORITHM plus the multi-node relay, reusing the
- * ConversationStreamBroker patterns with execution keys and NO
- * conversation row.
+ * subscriber ALGORITHM plus the multi-node relay.
  *
  * <p>The §4 subscriber algorithm (plan-verbatim):</p>
  *
@@ -35,10 +32,9 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * </pre>
  *
  * <p><b>Multi-node fan-out</b>: after-commit publications are WAKEUP HINTS
- * (the {@link NodeTransport} execution arm relays a typed execution-stream
- * frame to peer nodes whose subscriber set is non-empty — the receiving
- * side re-enters this broker via {@code deliverRemoteFrameRelay}). The
- * DURABLE cursor is the delivery authority: every wakeup triggers a
+ * (TODO(workflow-refactor): re-express through {@code MessageTransport} with an
+ * executionId-keyed frame — the {@code NodeTransport} execution arm is removed).
+ * The DURABLE cursor is the delivery authority: every wakeup triggers a
  * cursor-ordered fetch from THE COMMITTED ROWS (never relaying the wire
  * frame bytes for durable events), and a shared bounded scheduler CATCHES
  * UP from each subscriber's last delivered sequence — repairing
@@ -67,7 +63,6 @@ public class ExecutionStreamBroker {
     private final ExecutionEventRepository eventRepository;
     private final ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository
             executionRepository;
-    private final NodeTransport nodeTransport;
     private final ObjectMapper objectMapper;
     private final org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
             executionStreamScheduler;
@@ -81,14 +76,12 @@ public class ExecutionStreamBroker {
             ExecutionEventRepository eventRepository,
             ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository
                     executionRepository,
-            NodeTransport nodeTransport,
             ObjectMapper objectMapper,
             ExecutionSweepScheduler executionStreamScheduler,
             @Value("${myrmec.execution.stream.catch-up-batch:50}") int catchUpBatch) {
         this.viewService = viewService;
         this.eventRepository = eventRepository;
         this.executionRepository = executionRepository;
-        this.nodeTransport = nodeTransport;
         this.objectMapper = objectMapper;
         this.executionStreamScheduler = executionStreamScheduler.pooled();
         this.catchUpIntervalMs = executionStreamScheduler.catchUpIntervalMs();
@@ -647,14 +640,16 @@ public class ExecutionStreamBroker {
     // =================================================================
 
     /** Register the transport's local delivery callback (PostConstruct). */
-    @PostConstruct
+    // TODO(workflow-refactor): re-express via MessageTransport.sendToUser with an
+    // executionId-keyed frame; the NodeTransport execution arm is removed.
+    //@PostConstruct
     void wireRemoteHandler() {
-        nodeTransport.setExecutionFanoutHandler((request, frame) ->
-                deliverRemoteFrame(request::frameJson));
+        // nodeTransport.setExecutionFanoutHandler((request, frame) ->
+        //         deliverRemoteFrame(request::frameJson));
     }
 
     /**
-     * The NodeTransport execution arm's inbound relay: a peer's typed
+     * The execution-stream arm's inbound relay: a peer's typed
      * execution-stream frame ({@code StreamRelayRequest} with a null
      * conversationId + the execution envelope JSON). Delivers EPHMERAL
      * frames (deltas) verbatim; durable frames ride the CATCH-UP (the

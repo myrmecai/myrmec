@@ -1,5 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine.harness.runtime.run;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -7,15 +14,21 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import ai.myrmec.engine._protocol.HostProtocol;
+import ai.myrmec.engine._protocol.MessageType;
+import ai.myrmec.engine._protocol.WebSocketMessage;
 import ai.myrmec.engine._protocol.payload.ExecutionApprovalRequestedPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
 import ai.myrmec.engine._protocol.payload.ProtocolErrorPayload;
 import ai.myrmec.engine._protocol.payload.SessionAcceptPayload;
+import ai.myrmec.engine._protocol.payload.SessionCloseReason;
 import ai.myrmec.engine._protocol.payload.SessionClosedPayload;
+import ai.myrmec.engine._protocol.payload.SessionInitFailedPayload;
 import ai.myrmec.engine._protocol.payload.SessionOpenPayload;
 import ai.myrmec.engine._protocol.payload.SessionOpenedPayload;
 import ai.myrmec.engine._protocol.payload.SessionRejectPayload;
@@ -42,6 +55,8 @@ import ai.myrmec.engine.harness.runtime.inference.InferenceMessage;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
 import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -104,6 +119,7 @@ public class HarnessRunService {
 	private final ObjectMapper objectMapper;
 	private final ExecutionRegistry executionRegistry;
 	private final ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender executionCommandSender;
+	private final MessageTransport transport;
 	/**
 	 * Lazy provider: HostControlWebSocketHandler injects ConversationService, so a
 	 * direct field would cycle. Resolved only at the offer call site.
@@ -165,14 +181,45 @@ public class HarnessRunService {
 	public HarnessRun start(UUID runId) {
 		HarnessRun run = harnessRunRepository.findById(runId)
 				.orElseThrow(() -> ResourceNotFoundException.of("HarnessRun", runId));
-		// Resume: an existing session is attached and still open.
+		// Resume: an existing session is attached and still open. The client
+		// re-asserted its intent to talk (the Continue path calls start()
+		// exactly like create); since no fresh session.open/channel.open will
+		// arrive, the engine re-emits session.active so the client unlocks the
+		// composer — the same "ready" signal the fresh path broadcasts.
 		if (run.getCurrentSessionId() != null && isOpenSession(run.getCurrentSessionId())) {
 			log.info("Resuming conversation {} with existing session {}", runId.toString(), run.getCurrentSessionId());
+			publishSessionActive(run, run.getCurrentSessionId());
 			return run;
 		}
 
 		startNewSession(run);
 		return run;
+	}
+
+	/**
+	 * Broadcast the {@code session.active} frame for a live conversation
+	 * session. Idempotent on resume: the client treats a duplicate
+	 * session.active as a no-op (it only flips STARTING/undefined → READY).
+	 */
+	private void publishSessionActive(HarnessRun run, UUID sessionId) {
+		if (!Constants.SERVICE_TYPE_CONVERSATION.equals(run.getServiceType())) {
+			return;
+		}
+		Session session = sessionRepository.findById(sessionId).orElse(null);
+		if (session == null) {
+			return;
+		}
+		try {
+			Map<String, Object> payload = new LinkedHashMap<>();
+			payload.put("conversationId", run.getId().toString());
+			payload.put("sessionId", sessionId.toString());
+			payload.put("at", Instant.now().toString());
+			String jsonFrame = objectMapper.writeValueAsString(
+					WebSocketMessage.of(MessageType.SESSION_ACTIVE, payload));
+			transport.sendToUser(UserFrame.raw(run.getId(), jsonFrame));
+		} catch (Exception e) {
+			log.warn("session.active broadcast for session {} failed: {}", sessionId, e.getMessage());
+		}
 	}
 
 	/** Whether a session id points at a still-open (not CLOSED) session. */
@@ -216,9 +263,13 @@ public class HarnessRunService {
 		migrateSessionState(previousSessionId, sessionId);
 
 		run.setCurrentSessionId(sessionId);
+		run.setInitAttemptCount(1);
+		run.setInitTriedHostIds(List.of(hostId.toString()));
+		run.setInitAttemptUpdatedAt(Instant.now());
 		harnessRunRepository.save(run);
 
-		hostControlWebSocketHandler.getObject().sendSessionOffer(sessionId, run.getServiceType(), runId);
+		afterCommit(() -> hostControlWebSocketHandler.getObject()
+				.sendSessionOffer(sessionId, run.getServiceType(), runId));
 
 		log.info("Started harness run {} — offered session {} on host {} (resumeOf {})",
 				runId, sessionId, hostId, previousSessionId);
@@ -351,6 +402,121 @@ public class HarnessRunService {
 		executionCommandSender.discardPendingStart(sessionId);
 
 		log.info("Session {} rejected by instance {}", sessionId, instanceId);
+	}
+
+	/**
+	 * A host accepted a session but its Agent.init failed. Treat this as a
+	 * host-local failure: close only the failed allocation, then re-offer on
+	 * an untried host up to the 3-attempt cap. Terminal session.failed is
+	 * emitted only when the cap is reached or no untried host exists.
+	 */
+	@Transactional
+	public void onSessionInitFailed(UUID sessionId, SessionInitFailedPayload payload, UUID instanceId) {
+		Session failedSession = sessionRepository.findById(sessionId).orElse(null);
+		if (failedSession == null || !SessionAllocator.ALLOC_STATE_INITIALIZING
+				.equals(failedSession.getAllocationState())) {
+			log.info("Ignoring stale session.init.failed for session {}", sessionId);
+			return;
+		}
+		UUID runId = failedSession.getRefId();
+		HarnessRun run = harnessRunRepository.findWithLockById(runId).orElse(null);
+		if (run == null || !sessionId.equals(run.getCurrentSessionId())) {
+			log.info("Ignoring session.init.failed for non-current session {}", sessionId);
+			return;
+		}
+
+		sessionAllocator.close(sessionId, SessionCloseReason.INITIALIZATION_FAILED);
+		executionCommandSender.discardPendingStart(sessionId);
+
+		List<String> triedHostIds = new ArrayList<>(
+				run.getInitTriedHostIds() == null ? List.of() : run.getInitTriedHostIds());
+		String failedHostId = resolveHostId(instanceId, failedSession.getHostInstanceId());
+		if (failedHostId != null && !triedHostIds.contains(failedHostId)) {
+			triedHostIds.add(failedHostId);
+		}
+		run.setInitTriedHostIds(List.copyOf(triedHostIds));
+		run.setInitAttemptUpdatedAt(Instant.now());
+		harnessRunRepository.save(run);
+
+		AgentHost nextHost = hostSelectionService.selectCandidatesForTeam(run.getTeamId()).stream()
+				.filter(host -> host.getId() != null && !triedHostIds.contains(host.getId().toString()))
+				.findFirst()
+				.orElse(null);
+		boolean exhausted = run.getInitAttemptCount() >= SessionInitFailurePolicy.MAX_INIT_ATTEMPTS
+				|| nextHost == null;
+		if (exhausted) {
+			run.setCurrentSessionId(null);
+			harnessRunRepository.save(run);
+			afterCommit(() -> publishSessionFailed(run, sessionId, payload.message()));
+			log.warn("Session {} failed after {} host init attempts", sessionId, run.getInitAttemptCount());
+			return;
+		}
+
+		UUID newSessionId = sessionAllocator
+				.offer(run.getServiceType(), runId, run.getServiceType(), run.getTeamId(), nextHost.getId())
+				.orElse(null);
+		if (newSessionId == null) {
+			run.setCurrentSessionId(null);
+			harnessRunRepository.save(run);
+			afterCommit(() -> publishSessionFailed(run, sessionId, payload.message()));
+			log.warn("No allocation capacity while retrying session {} on host {}", sessionId, nextHost.getId());
+			return;
+		}
+		migrateSessionState(sessionId, newSessionId);
+
+		int attempts = run.getInitAttemptCount() + 1;
+		if (!triedHostIds.contains(nextHost.getId().toString())) {
+			triedHostIds.add(nextHost.getId().toString());
+		}
+		run.setCurrentSessionId(newSessionId);
+		run.setInitAttemptCount(attempts);
+		run.setInitTriedHostIds(List.copyOf(triedHostIds));
+		run.setInitAttemptUpdatedAt(Instant.now());
+		harnessRunRepository.save(run);
+		afterCommit(() -> hostControlWebSocketHandler.getObject()
+				.sendSessionOffer(newSessionId, run.getServiceType(), runId));
+		log.info("Re-offered session {} as {} on host {} after init failure (attempt {})",
+				sessionId, newSessionId, nextHost.getId(), attempts);
+	}
+
+	private void afterCommit(Runnable action) {
+		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+			action.run();
+			return;
+		}
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			@Override
+			public void afterCommit() {
+				action.run();
+			}
+		});
+	}
+
+	private String resolveHostId(UUID instanceId, UUID fallbackInstanceId) {
+		UUID lookup = instanceId != null ? instanceId : fallbackInstanceId;
+		if (lookup == null) {
+			return null;
+		}
+		AgentHostInstance instance = agentHostInstanceRepository.findById(lookup).orElse(null);
+		return instance == null ? null : instance.getAgentHostId().toString();
+	}
+
+	private void publishSessionFailed(HarnessRun run, UUID sessionId, String cause) {
+		if (!Constants.SERVICE_TYPE_CONVERSATION.equals(run.getServiceType())) {
+			return;
+		}
+		try {
+			Map<String, Object> payload = new LinkedHashMap<>();
+			payload.put("conversationId", run.getId().toString());
+			payload.put("sessionId", sessionId.toString());
+			payload.put("reason", SessionInitFailurePolicy.terminalReason(cause));
+			payload.put("at", Instant.now().toString());
+			String jsonFrame = objectMapper.writeValueAsString(
+					WebSocketMessage.of(MessageType.SESSION_FAILED, payload));
+			transport.sendToUser(UserFrame.raw(run.getId(), jsonFrame));
+		} catch (Exception e) {
+			log.warn("session.failed broadcast for session {} failed: {}", sessionId, e.getMessage());
+		}
 	}
 
 	/**

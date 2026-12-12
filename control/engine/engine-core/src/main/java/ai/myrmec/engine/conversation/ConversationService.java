@@ -15,13 +15,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import ai.myrmec.engine._system.common.Constants;
 import ai.myrmec.engine._system.exception.BadRequestException;
-import ai.myrmec.engine._system.exception.CapacityException;
 import ai.myrmec.engine._system.exception.ResourceNotFoundException;
-import ai.myrmec.engine.agent.AgentHost;
 import ai.myrmec.engine.agent.AgentProfileVersionRepository;
-import ai.myrmec.engine.agent.HostSelectionService;
 import ai.myrmec.engine.assistant.Assistant;
 import ai.myrmec.engine.assistant.AssistantRepository;
 import ai.myrmec.engine.assistant.AssistantVersion;
@@ -35,7 +31,6 @@ import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
 import ai.myrmec.engine.harness.runtime.run.HarnessRunService;
-import ai.myrmec.engine.harness.runtime.session.SessionAllocator;
 import ai.myrmec.engine.model.ModelService;
 import ai.myrmec.engine.team.TeamService;
 import lombok.RequiredArgsConstructor;
@@ -74,16 +69,9 @@ public class ConversationService {
     private final ai.myrmec.engine.harness.runtime.session.SessionContextAssembler sessionContextAssembler;
     private final ai.myrmec.engine.governance.GovernancePolicyResolver governancePolicyResolver;
     private final ai.myrmec.engine.harness.runtime.context.InstructionAssetVersionResolver instructionAssetVersionResolver;
-    private final HostSelectionService hostSelectionService;
     private final TeamService teamService;
-    private final SessionAllocator sessionAllocator;
-    private final ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository;
     private final ModelService modelService;
     private final HarnessRunService harnessRunService;
-    /** Lazy provider: HostControlWebSocketHandler injects ConversationService,
-     * so a direct field would cycle. Resolved only at the offer call site. */
-    private final org.springframework.beans.factory.ObjectProvider<
-            ai.myrmec.engine._controllers.runtime.websocket.HostChannelWebSocketHandler> hostControlWebSocketHandler;
     /**
      * 2026-09-21 close/archive design 5.2: host session.close pushes ride the
      * event listener (injecting HostControlWebSocketHandler here would cycle
@@ -169,58 +157,11 @@ public class ConversationService {
             throw new BadRequestException("Conversation is " + conversation.getStatus()
                     + " and cannot be started");
         }
-/*
-        // Resume: an existing session is attached and still open.
-        if (conversation.getCurrentSessionId() != null
-                && isOpenSession(conversation.getCurrentSessionId())) {
-            log.info("Resuming conversation {} with existing session {}", conversationId,
-                    conversation.getCurrentSessionId());
-            return conversation;
-        }
-
-        startNewSession(conversation);
-        */
+        // Session allocation + offer + the session.active broadcast are all
+        // HarnessRunService's concern (the harness-run session model). The
+        // conversation row no longer carries a current-session pointer.
         harnessRunService.start(conversation);
         return conversation;
-    }
-
-    /** Whether a session id points at a still-open (not CLOSED) session. */
-    private boolean isOpenSession(UUID sessionId) {
-        return sessionRepository.findById(sessionId)
-                .map(s -> !ai.myrmec.engine.harness.runtime.session.SessionAllocator.ALLOC_STATE_CLOSED
-                        .equals(s.getAllocationState()))
-                .orElse(false);
-    }
-
-    /**
-     * Allocate + offer a fresh session for the conversation. The V2
-     * {@code session.open} is assembled later (on the host's
-     * {@code session.accept}) from the conversation's frozen
-     * {@code assistant_version_id} bindings — no profile resolution happens
-     * here.
-     */
-    private void startNewSession(Conversation conversation) {
-        UUID conversationId = conversation.getId();
-
-        AgentHost host = hostSelectionService.selectForTeam(conversation.getTeamId())
-                .orElseThrow(() -> new CapacityException(
-                        "No host with live capacity serves the team"));
-        UUID hostId = host.getId();
-
-        UUID sessionId = sessionAllocator.offer(
-                Constants.SERVICE_TYPE_CONVERSATION, conversationId,
-                Constants.SERVICE_TYPE_CONVERSATION, conversation.getTeamId(), hostId)
-                .orElseThrow(() -> new CapacityException(
-                        "No allocation capacity on host " + hostId + " for conv " + conversationId));
-
-        conversation.setCurrentSessionId(sessionId);
-        conversationRepository.save(conversation);
-
-        hostControlWebSocketHandler.getObject().sendSessionOffer(
-                sessionId, Constants.SERVICE_TYPE_CONVERSATION, conversationId);
-
-        log.info("Started conversation {} — offered session {} on host {}",
-                conversationId, sessionId, hostId);
     }
 
     /** Next assistant sequence for a conversation (max persisted + 1). */

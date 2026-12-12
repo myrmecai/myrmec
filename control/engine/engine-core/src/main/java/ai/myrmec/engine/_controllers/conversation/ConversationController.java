@@ -43,7 +43,8 @@ import ai.myrmec.engine.conversation.dto.MessageFeedbackRequest;
 import ai.myrmec.engine.conversation.dto.PinMessageRequest;
 import ai.myrmec.engine.conversation.dto.PostUserMessageRequest;
 import ai.myrmec.engine.conversation.dto.UpdateConversationRequest;
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import ai.myrmec.engine.harness.runtime.context.HarnessRunContextResponse;
 import ai.myrmec.engine.harness.runtime.context.HarnessRunContextService;
 import ai.myrmec.engine.harness.runtime.events.ConversationEventService;
@@ -83,7 +84,7 @@ public class ConversationController {
     private final ai.myrmec.engine.agent.HostSelectionService hostSelectionService;
     /** 2026-09-21 close/archive lifecycle design 5.1: the controller owns the
      * conversation.state SSE push (the service must not hold the broker). */
-    private final ConversationStreamBroker streamBroker;
+    private final MessageTransport transport;
     private final ObjectMapper objectMapper;
     private final HarnessRunContextService harnessRunContextService;
     private final UserMessageDispatcher userMessageDispatcher;
@@ -303,7 +304,7 @@ public class ConversationController {
                     "at", Instant.now().toString());
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.CONVERSATION_STATE, payload));
-            streamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
         } catch (Exception e) {
             log.warn("conversation.state broadcast for conversation {} failed: {}",
                     conversationId, e.getMessage());
@@ -526,7 +527,7 @@ public class ConversationController {
                                             ? null : result.response().getPayloadJson(),
                                     "createdAt", result.response().getCreatedAt() == null
                                             ? null : result.response().getCreatedAt().toString())));
-            streamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
         } catch (Exception e) {
             log.warn("input.answer broadcast failed for conv {} msg {}: {}",
                     conversationId, result.response().getId(), e.getMessage());

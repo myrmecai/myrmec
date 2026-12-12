@@ -74,7 +74,7 @@ public class HostResumeReconcileService {
     private final SessionAllocator sessionAllocator;
     private final NodeRegistryService nodeRegistryService;
     private final DurableEventReplayService eventReplayService;
-    private final ai.myrmec.engine.node.HostFrameRelayService frameRelayService;
+    private final ai.myrmec.engine.spi.transport.MessageTransport transport;
     private final ai.myrmec.engine.inference.execution.interaction
             .ExecutionInteractionRepository interactionRepository;
     private final ObjectMapper objectMapper;
@@ -412,8 +412,9 @@ public class HostResumeReconcileService {
             envelope.setExecutionId(execution.getId());
             envelope.setSessionId(session.getId());
             envelope.setMessageId(execution.getTerminalMessageId());
-            frameRelayService.send(session.getId(), session.getHostInstanceId(),
-                    objectMapper.writeValueAsString(envelope));
+            transport.sendToAgent(
+                    ai.myrmec.engine.spi.transport.AgentFrame.raw(
+                            session.getId(), objectMapper.writeValueAsString(envelope)));
             log.debug("Resent terminal {} for execution {} (session {})",
                     type, execution.getId(), session.getId());
         } catch (Exception e) {

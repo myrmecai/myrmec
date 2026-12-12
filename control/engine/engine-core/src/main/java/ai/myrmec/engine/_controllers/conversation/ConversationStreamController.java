@@ -1,18 +1,15 @@
 package ai.myrmec.engine._controllers.conversation;
 
-import ai.myrmec.engine._system.security.ConversationAccessEvaluator;
-import ai.myrmec.engine._system.security.JwtTokenProvider;
-import ai.myrmec.engine.conversation.Conversation;
-import ai.myrmec.engine.conversation.ConversationService;
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
-import ai.myrmec.engine.conversation.stream.SseConversationSubscriber;
-import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
-import ai.myrmec.engine.user.User;
-import ai.myrmec.engine.user.UserPrincipal;
-import ai.myrmec.engine.user.UserRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -24,16 +21,20 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
-import java.time.Instant;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import ai.myrmec.engine._system.security.ConversationAccessEvaluator;
+import ai.myrmec.engine._system.security.JwtTokenProvider;
+import ai.myrmec.engine.conversation.ConversationService;
+import ai.myrmec.engine.conversation.stream.SseConversationSubscriber;
+import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.user.User;
+import ai.myrmec.engine.user.UserPrincipal;
+import ai.myrmec.engine.user.UserRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * User-facing live conversation stream over Server-Sent Events.
@@ -46,8 +47,8 @@ import java.util.concurrent.TimeUnit;
  * genuinely bidirectional agent↔engine sockets.</p>
  *
  * <p>On connect the endpoint replays the newest page of durable history
- * (so a late joiner sees prior turns) and then subscribes the response to
- * the {@link ConversationStreamBroker}, draining live
+ * (so a late joiner sees prior turns) and then binds its emitter to the
+ * {@link MessageTransport} via {@code bindUserChannel}, draining live
  * {@code message.delta} / {@code message.complete} / {@code task.cancelled}
  * / approval frames as they are produced. Client→server actions (send a
  * turn, cancel, regenerate) are discrete REST {@code POST}s on other
@@ -77,7 +78,7 @@ public class ConversationStreamController {
     /** 30 minutes — matches the workflow-log SSE stream. */
     private static final long STREAM_TIMEOUT_MS = 30 * 60 * 1000L;
 
-    private final ConversationStreamBroker broker;
+    private final MessageTransport transport;
     private final ConversationService conversationService;
     private final ai.myrmec.engine.harness.runtime.session.SessionContextAssembler sessionContextAssembler;
     private final ObjectMapper objectMapper;
@@ -97,44 +98,40 @@ public class ConversationStreamController {
         // before live streaming kicks in, then subscribe to the broker.
         // Each row goes out as a "history.message" envelope to keep it
         // distinguishable from live message.delta / message.complete frames.
-        try {
-            List<ConversationMessage> messages =
-                    conversationService.listMessages(id, HISTORY_REPLAY_LIMIT, null);
-            for (ConversationMessage msg : messages) {
-                subscriber.send(objectMapper.writeValueAsString(buildHistoryEnvelope(msg)));
-            }
-            // Replay a session.active frame when the conversation already has a
-            // live session (re-open of an ACTIVE conversation): no fresh
-            // session.opened will arrive, so this is the client's "ready" signal.
-            buildSessionActiveEnvelope(id).ifPresent(env -> {
-                try {
-                    subscriber.send(objectMapper.writeValueAsString(env));
-                } catch (IOException e) {
-                    log.debug("Conversation SSE client disconnected during session.active replay: {}",
-                            e.getMessage());
-                }
-            });
-        } catch (IOException e) {
-            log.debug("Conversation SSE client disconnected during history replay: {}",
-                    e.getMessage());
-            emitter.completeWithError(e);
-            return emitter;
+        List<ConversationMessage> messages =
+                conversationService.listMessages(id, HISTORY_REPLAY_LIMIT, null);
+        for (ConversationMessage msg : messages) {
+            try {
+				subscriber.deliver(objectMapper.writeValueAsString(buildHistoryEnvelope(msg)));
+			} catch (JsonProcessingException e) {
+				throw new IllegalStateException("Failed to serialize history.message envelope", e);
+			}
         }
+        // Replay a session.active frame when the conversation already has a
+        // live session (re-open of an ACTIVE conversation): no fresh
+        // session.opened will arrive, so this is the client's "ready" signal.
+        buildSessionActiveEnvelope(id).ifPresent(env -> {
+            try {
+				subscriber.deliver(objectMapper.writeValueAsString(env));
+			} catch (JsonProcessingException e) {
+				throw new IllegalStateException("Failed to serialize session.active envelope", e);
+			}
+        });
 
-        broker.subscribe(id, subscriber);
+        transport.bindUserChannel(id, subscriber);
 
         emitter.onCompletion(() -> {
             subscriber.markClosed();
-            broker.unsubscribe(id, subscriber);
+            transport.unbindUserChannel(id, subscriber);
         });
         emitter.onTimeout(() -> {
             subscriber.markClosed();
-            broker.unsubscribe(id, subscriber);
+            transport.unbindUserChannel(id, subscriber);
             emitter.complete();
         });
         emitter.onError(e -> {
             subscriber.markClosed();
-            broker.unsubscribe(id, subscriber);
+            transport.unbindUserChannel(id, subscriber);
         });
 
         // Periodic heartbeat keeps idle proxies from dropping the stream.
@@ -219,11 +216,10 @@ public class ConversationStreamController {
      * {@code session.active} once the host confirms.
      */
     private java.util.Optional<Map<String, Object>> buildSessionActiveEnvelope(UUID conversationId) {
-        ai.myrmec.engine.conversation.Conversation conversation =
-                conversationService.findById(conversationId);
-        if (conversation.getCurrentSessionId() == null) {
-            return java.util.Optional.empty();
-        }
+        // The authoritative current-session pointer lives on the harness run
+        // (the session-model migration). findActiveSession resolves by refId +
+        // ACTIVE status and is the single source of truth: null means unstarted
+        // OR closed — either way no session.active replay.
         ai.myrmec.engine.harness.runtime.session.Session session =
                 sessionContextAssembler.findActiveSession(conversationId, "CONVERSATION");
         if (session == null) {

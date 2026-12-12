@@ -224,8 +224,9 @@ public class MyWorkService {
     }
 
     /**
-     * Index of the caller's OWN ACTIVE conversations per assistant (the tree's
-     * nested children — the Continue-rail "own recent sessions" semantic).
+     * Index of the caller's OWN ACTIVE or CLOSED conversations per assistant
+     * (the tree's nested children — the Continue-rail "own recent sessions"
+     * semantic, plus CLOSED rows so the user can re-open them view-only).
      */
     private Map<UUID, List<Conversation>> ownActiveSessionsByAssistant(Scope scope, UUID callerId) {
         Map<UUID, List<Conversation>> byAssistant = new HashMap<>();
@@ -233,7 +234,7 @@ public class MyWorkService {
             return byAssistant;
         }
         for (Conversation c : conversationRepository.findByCreatedByOrderByUpdatedAtDesc(callerId)) {
-            if (c.getStatus() != Conversation.Status.ACTIVE || c.getAssistantId() == null) {
+            if (c.getStatus() == Conversation.Status.ARCHIVED || c.getAssistantId() == null) {
                 continue;
             }
             if (!scope.contains(c.getTeamId())) {
@@ -247,9 +248,13 @@ public class MyWorkService {
     /**
      * The UC-013 conversation state palette. A conversation with an ACTIVE
      * runtime session is {@code ACTIVE}; an ACTIVE conversation without a live
-     * session is {@code IDLE} (awaiting its next re-offer).
+     * session is {@code IDLE} (awaiting its next re-offer); a CLOSED
+     * conversation reports {@code CLOSED} (view-only).
      */
     private String stateOf(Conversation c) {
+        if (c.getStatus() == Conversation.Status.CLOSED) {
+            return "CLOSED";
+        }
         boolean hasLive = sessionRepository
                 .findByRefIdAndServiceTypeAndAllocationStateIn(c.getId(), "CONVERSATION",
                         List.of("ACTIVE", "OFFERED", "INITIALIZING"))

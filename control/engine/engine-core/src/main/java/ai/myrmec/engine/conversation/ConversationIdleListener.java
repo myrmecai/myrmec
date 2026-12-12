@@ -19,8 +19,9 @@ import ai.myrmec.engine._protocol.WebSocketMessage;
 import ai.myrmec.engine.conversation.event.ConversationArchivedEvent;
 import ai.myrmec.engine.conversation.event.ConversationClosedEvent;
 import ai.myrmec.engine.conversation.event.IdleSessionExpiredEvent;
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
 import ai.myrmec.engine.harness.runtime.session.Session;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,7 +57,7 @@ import lombok.extern.slf4j.Slf4j;
 public class ConversationIdleListener {
 
     private final AgentChannelWebSocketHandler agentChannelHandler;
-    private final ConversationStreamBroker streamBroker;
+    private final MessageTransport transport;
     private final ObjectMapper objectMapper;
     private final SessionRepository sessionRepository;
 
@@ -125,7 +126,7 @@ public class ConversationIdleListener {
                     "at", Instant.now().toString());
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.CONVERSATION_STATE, payload));
-            streamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
         } catch (Exception e) {
             log.warn("conversation.state broadcast for conversation {} failed: {}",
                     conversationId, e.getMessage());

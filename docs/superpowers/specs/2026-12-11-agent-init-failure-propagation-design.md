@@ -161,9 +161,10 @@ No new UI frame type. The existing `session.failed` SSE frame is the terminal si
 - Terminal `session.failed` reason is sanitized: no raw Git URL with embedded credentials, no bearer token, PAT, `GIT_CONFIG_VALUE_0`, or `Authorization` header.
 - Low-level errors are wrapped as `AGENT_INIT_FAILED` with a short safe message.
 - `retryable: true` participates in retry; `retryable: false` still invalidates the current host but may retry another host until the cap is reached; engine remains authoritative.
-- Duplicate/stale `session.init.failed` frames are ignored and acked.
+- Duplicate/stale `session.init.failed` frames are idempotent: a frame for a session that is no longer current or no longer `INITIALIZING` is acknowledged without advancing retry state.
 - Only a frame whose `sessionId` equals `HarnessRun.currentSessionId` can advance retry state.
-- Re-offer closes the old session, stages a fresh session id, and discards the old pending start.
+- Re-offer closes the old session, stages a fresh session id, and discards the old pending start. The fresh offer and terminal `session.failed` fan-out are emitted after the retry-state transaction commits, so a fast `session.accept` cannot race an uncommitted session row.
+- `session.init.failed` requests `expectedReply: "ACK"`; the SDK resends the same `messageId` until the engine acknowledges or the bounded send cap is reached.
 - The already-posted USER row remains persisted. Existing “session starting — resend in a moment” / client retry behavior is unchanged.
 - On exhaustion, no new offer is sent, terminal `session.failed` is emitted once, and `run.currentSessionId` is cleared so a new user action can reset the cycle.
 - Multi-node behavior uses durable DB state; `MessageTransport.sendToHost` routes the new offer.

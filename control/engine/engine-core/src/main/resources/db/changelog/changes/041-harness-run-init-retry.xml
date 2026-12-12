@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        041: durable host-init retry state on harness_run. The state is scoped
+        to a start cycle by currentSessionId; stale session.init.failed frames
+        cannot advance it.
+    -->
+    <changeSet id="041-harness-run-init-retry" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="harness_run" columnName="init_attempt_count"/>
+            </not>
+        </preConditions>
+
+        <addColumn tableName="harness_run">
+            <column name="init_attempt_count" type="int" defaultValueNumeric="0" remarks="Host init attempts in the current start cycle">
+                <constraints nullable="false"/>
+            </column>
+            <column name="init_tried_host_ids" type="text" remarks="JSON list of AgentHost ids tried in the current start cycle"/>
+            <column name="init_attempt_updated_at" type="timestamp with time zone" remarks="Last host-init retry state update"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

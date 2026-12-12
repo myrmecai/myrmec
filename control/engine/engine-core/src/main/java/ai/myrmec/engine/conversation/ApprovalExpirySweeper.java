@@ -15,9 +15,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine._protocol.WebSocketMessage;
 import ai.myrmec.engine._protocol.payload.ApprovalDecisionPayload;
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -51,7 +52,7 @@ import lombok.extern.slf4j.Slf4j;
 public class ApprovalExpirySweeper {
 
     private final ConversationMessageRepository messageRepository;
-    private final ConversationStreamBroker streamBroker;
+    private final MessageTransport transport;
     private final ObjectMapper objectMapper;
     // HITL slice B: the orchestration-review sweep (§17.4/§16.6).
     private final ai.myrmec.engine.workflow.WorkflowTaskRepository workflowTaskRepository;
@@ -172,7 +173,7 @@ public class ApprovalExpirySweeper {
         try {
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.APPROVAL_DECISION, payload));
-            streamBroker.broadcast(row.getConversationId(), json);
+            transport.sendToUser(UserFrame.raw(row.getConversationId(), json));
         } catch (Exception e) {
             log.warn("Expiry broadcast for approval {} failed: {}", row.getId(), e.getMessage());
         }

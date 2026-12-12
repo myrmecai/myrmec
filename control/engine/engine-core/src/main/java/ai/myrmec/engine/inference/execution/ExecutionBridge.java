@@ -26,8 +26,9 @@ import ai.myrmec.engine.agent.AgentProfileVersionRepository;
 import ai.myrmec.engine.conversation.Conversation;
 import ai.myrmec.engine.conversation.ConversationRepository;
 import ai.myrmec.engine.conversation.ConversationService;
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
 import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
+import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.inference.execution.interaction.InteractionUsageService;
@@ -58,7 +59,7 @@ import lombok.extern.slf4j.Slf4j;
 public class ExecutionBridge {
 
     private final ConversationService conversationService;
-    private final ConversationStreamBroker conversationStreamBroker;
+    private final MessageTransport transport;
     private final SecretLeakService secretLeakService;
     private final QuotaPolicyEngine quotaPolicyEngine;
     private final OrchestrationEventIngestionService eventIngestionService;
@@ -120,7 +121,7 @@ public class ExecutionBridge {
             try {
                 String mcFrame = objectMapper.writeValueAsString(
                         WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(saved)));
-                conversationStreamBroker.broadcast(conversationId, mcFrame);
+                transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
                 log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
                         conversationId, saved.getSequenceNo());
             } catch (Exception ex) {
@@ -182,7 +183,7 @@ public class ExecutionBridge {
         try {
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.APPROVAL_REQUEST, broadcast));
-            conversationStreamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
         } catch (Exception e) {
             log.warn("Failed to serialise approval.request envelope for conv {}: {}", conversationId, e.getMessage());
         }
@@ -190,7 +191,7 @@ public class ExecutionBridge {
         try {
             String mcFrame = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
-            conversationStreamBroker.broadcast(conversationId, mcFrame);
+            transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
             log.info("Bridged execution.paused approval to message.complete for conv {} (seq {})",
                     conversationId, persisted.getSequenceNo());
         } catch (Exception e) {
@@ -335,7 +336,7 @@ public class ExecutionBridge {
             frame.put("data", data);
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.EXECUTION_EVENT, frame));
-            conversationStreamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
         } catch (Exception e) {
             log.warn("execution.event passthrough broadcast failed for conv {}: {}",
                     conversationId, e.getMessage());
@@ -382,7 +383,7 @@ public class ExecutionBridge {
             mc.put("toolCallId", row.getToolCallId());
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, mc));
-            conversationStreamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
             log.info("Bridged {} {} to TOOL row + message.complete for conv {} (seq {})",
                     eventType, toolName, conversationId, row.getSequenceNo());
         } catch (Exception e) {
@@ -469,7 +470,7 @@ public class ExecutionBridge {
             req.put("expiresAt", persisted.getExpiresAt() == null ? null : persisted.getExpiresAt().toString());
             String json = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.INPUT_REQUEST, req));
-            conversationStreamBroker.broadcast(conversationId, json);
+            transport.sendToUser(UserFrame.raw(conversationId, json));
         } catch (Exception e) {
             log.warn("input.request broadcast failed for conv {}: {}", conversationId, e.getMessage());
         }
@@ -478,7 +479,7 @@ public class ExecutionBridge {
         try {
             String mcFrame = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
-            conversationStreamBroker.broadcast(conversationId, mcFrame);
+            transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
         } catch (Exception e) {
             log.warn("input.request message.complete bridge failed for conv {}: {}",
                     conversationId, e.getMessage());
@@ -724,7 +725,7 @@ public class ExecutionBridge {
                         .build();
                 String json = objectMapper.writeValueAsString(
                         WebSocketMessage.of(MessageType.APPROVAL_REQUEST, broadcast));
-                conversationStreamBroker.broadcast(conversationId, json);
+                transport.sendToUser(UserFrame.raw(conversationId, json));
             } catch (Exception e) {
                 log.warn("Failed to serialise approval.request envelope for conv {}: {}",
                         conversationId, e.getMessage());
@@ -732,7 +733,7 @@ public class ExecutionBridge {
             try {
                 String mcFrame = objectMapper.writeValueAsString(
                         WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
-                conversationStreamBroker.broadcast(conversationId, mcFrame);
+                transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
             } catch (Exception e) {
                 log.warn("Failed to build message.complete bridge for approval conv {}: {}",
                         conversationId, e.getMessage());
@@ -910,7 +911,7 @@ public class ExecutionBridge {
         try {
             String mcFrame = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
-            conversationStreamBroker.broadcast(conversationId, mcFrame);
+            transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
             log.info("Bridged execution.failed to SYSTEM row + message.complete for conv {} (seq {})",
                     conversationId, persisted.getSequenceNo());
         } catch (Exception ex) {

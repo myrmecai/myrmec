@@ -1,12 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine._system.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -218,6 +227,54 @@ public class GlobalExceptionHandler {
 
     // ==================== Technical Exceptions ====================
 
+    /**
+     * Expected HTTP status failures (invalid token, no view access, expired
+     * session, …) are control-flow signals, not server faults. Log one
+     * concise line with no stack trace. On SSE endpoints, set the status
+     * directly: a JSON ErrorResponse cannot be negotiated against
+     * text/event-stream and would produce a secondary converter exception.
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ErrorResponse> handleResponseStatus(
+            ResponseStatusException ex,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        HttpStatusCode status = ex.getStatusCode();
+        String reason = ex.getReason() == null || ex.getReason().isBlank()
+                ? status.toString()
+                : ex.getReason();
+        if (status.is4xxClientError()) {
+            log.warn("Request rejected: status={} reason={}", status.value(), reason);
+        } else {
+            log.error("Request failed: status={} reason={}", status.value(), reason);
+        }
+
+        String accept = request.getHeader(HttpHeaders.ACCEPT);
+        boolean eventStream = response.isCommitted()
+                || MediaType.TEXT_EVENT_STREAM_VALUE.equals(response.getContentType())
+                || (accept != null && accept.contains(MediaType.TEXT_EVENT_STREAM_VALUE));
+        if (eventStream) {
+            try {
+                if (!response.isCommitted()) {
+                    response.sendError(status.value(), reason);
+                } else {
+                    response.setStatus(status.value());
+                }
+            } catch (IOException io) {
+                log.debug("Could not set SSE error status: {}", io.getMessage());
+            }
+            return null;
+        }
+
+        String errorCode = status.value() == HttpStatus.UNAUTHORIZED.value()
+                ? "UNAUTHORIZED"
+                : status.value() == HttpStatus.FORBIDDEN.value()
+                        ? "FORBIDDEN"
+                        : "REQUEST_REJECTED";
+        return ResponseEntity.status(status)
+                .body(ErrorResponse.of(errorCode, reason));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneric(Exception ex,
             jakarta.servlet.http.HttpServletResponse response) {
@@ -226,8 +283,8 @@ public class GlobalExceptionHandler {
         // would trigger HttpMessageNotWritableException. Log and return null so the
         // container lets the stream close; the client detects the dropped connection.
         if (response.isCommitted() || "text/event-stream".equals(response.getContentType())) {
-            log.error("Unexpected error during {} stream (already committed): {}",
-                    response.getContentType(), ex.getMessage(), ex);
+            log.error("Unexpected error during stream: {}", ex.getMessage());
+            if (!response.isCommitted()) response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
             return null;
         }
         // Log full stack trace for technical errors

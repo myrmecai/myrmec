@@ -2,8 +2,8 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.engine._controllers.node;
 
-import ai.myrmec.engine.conversation.stream.ConversationStreamBroker;
 import ai.myrmec.engine.node.StreamRelayRequest;
+import ai.myrmec.engine.spi.transport.MessageTransport;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +19,7 @@ import java.security.MessageDigest;
 /**
  * Node-to-node stream relay endpoint. Receives a streaming frame forwarded
  * by a peer replica and delivers it to local SSE subscribers via the
- * {@link ConversationStreamBroker}.
+ * {@link MessageTransport#handleInboundUserFrame}.
  *
  * <p>This is an <b>internal</b> mesh endpoint, gated by the peer mesh
  * shared secret. It is inert unless
@@ -33,19 +33,19 @@ public class StreamRelayController {
     /** Header peers stamp with the shared mesh secret (was shared with the legacy AgentRelController). */
     public static final String NODE_SECRET_HEADER = "X-Node-Secret";
 
-    private final ConversationStreamBroker broker;
+    private final MessageTransport transport;
     private final ai.myrmec.engine.inference.execution.interaction.ExecutionStreamBroker
             executionBroker;
     private final boolean relayEnabled;
     private final byte[] relaySecret;
 
     public StreamRelayController(
-            ConversationStreamBroker broker,
+            MessageTransport transport,
             ai.myrmec.engine.inference.execution.interaction.ExecutionStreamBroker
                     executionBroker,
             @Value("${myrmec.node.relay.enabled:false}") boolean relayEnabled,
             @Value("${myrmec.node.relay.secret:}") String relaySecret) {
-        this.broker = broker;
+        this.transport = transport;
         this.executionBroker = executionBroker;
         this.relayEnabled = relayEnabled;
         this.relaySecret = relaySecret.getBytes(StandardCharsets.UTF_8);
@@ -68,7 +68,7 @@ public class StreamRelayController {
             // Task 9: the execution stream fan-out arm (no conversation row).
             executionBroker.deliverRemoteFrameRelay(request);
         } else {
-            broker.deliverRemote(request.conversationId(), request.frameJson());
+            transport.handleInboundUserFrame(request.conversationId(), request.frameJson());
         }
         return ResponseEntity.ok(true);
     }

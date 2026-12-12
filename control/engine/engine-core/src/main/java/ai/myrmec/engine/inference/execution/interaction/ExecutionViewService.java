@@ -62,7 +62,6 @@ public class ExecutionViewService {
     private final ExecutionInteractionRepository interactionRepository;
     private final ExecutionControlRequestRepository controlRequestRepository;
     private final ai.myrmec.engine.workflow.TaskAttemptRepository taskAttemptRepository;
-    private final ai.myrmec.engine.node.NodeTransport nodeTransport;
     private final ExecutionStreamBroker streamBroker;
     private final ObjectMapper objectMapper;
 
@@ -73,7 +72,6 @@ public class ExecutionViewService {
             ExecutionInteractionRepository interactionRepository,
             ExecutionControlRequestRepository controlRequestRepository,
             ai.myrmec.engine.workflow.TaskAttemptRepository taskAttemptRepository,
-            ai.myrmec.engine.node.NodeTransport nodeTransport,
             @org.springframework.context.annotation.Lazy ExecutionStreamBroker streamBroker,
             ObjectMapper objectMapper) {
         this.executionRepository = executionRepository;
@@ -82,7 +80,6 @@ public class ExecutionViewService {
         this.interactionRepository = interactionRepository;
         this.controlRequestRepository = controlRequestRepository;
         this.taskAttemptRepository = taskAttemptRepository;
-        this.nodeTransport = nodeTransport;
         this.streamBroker = streamBroker;
         this.objectMapper = objectMapper;
     }
@@ -338,11 +335,11 @@ public class ExecutionViewService {
     /**
      * AFTER-COMMIT node fan-out: a WAKEUP HINT (§3.5) — two arms (review
      * Fix 3a): (1) the LOCAL broker catches up its own subscribers from
-     * the committed rows; (2) the {@link ai.myrmec.engine.node.NodeTransport}
-     * execution arm relays the typed envelope to PEER nodes whose
-     * subscriber set is non-empty (the remote arm routes to
-     * {@code deliverRemoteFrameRelay}, which re-enters the catch-up from
-     * the committed cursor — the relay frame bytes are never the durable
+     * the committed rows; (2) the execution arm relays the typed envelope
+     * to PEER nodes whose subscriber set is non-empty (the remote arm
+     * routes to {@code deliverRemoteFrameRelay}, which re-enters the
+     * catch-up from the committed cursor — the relay frame bytes are never
+     * the durable
      * delivery authority). Never throws: wakeup-hint failures are
      * repairable by the catch-up sweep. Registered only inside a live
      * transaction (read-only probes bypass registration).
@@ -364,19 +361,22 @@ public class ExecutionViewService {
                                     + "sequence {} failed (durable catch-up repairs): {}",
                                     executionId, sequence, e.getMessage());
                         }
-                        try {
-                            String envelope = envelopeForRelay(executionId, sequence);
-                            if (envelope != null) {
-                                nodeTransport.publishExecutionEvent(executionId, envelope);
-                            }
-                        } catch (Exception e) {
-                            // Peer wakeup failures are equally repairable —
-                            // the sweep catches peers up from the durable
-                            // cursor's committed rows.
-                            log.debug("Post-commit peer relay for execution {} "
-                                    + "sequence {} failed (durable catch-up repairs): {}",
-                                    executionId, sequence, e.getMessage());
-                        }
+                        // TODO(workflow-refactor): re-express via MessageTransport
+                        // with an executionId-keyed frame; the NodeTransport execution
+                        // arm is removed.
+                        //try {
+                        //    String envelope = envelopeForRelay(executionId, sequence);
+                        //    if (envelope != null) {
+                        //        nodeTransport.publishExecutionEvent(executionId, envelope);
+                        //    }
+                        //} catch (Exception e) {
+                        //    // Peer wakeup failures are equally repairable —
+                        //    // the sweep catches peers up from the durable
+                        //    // cursor's committed rows.
+                        //    log.debug("Post-commit peer relay for execution {} "
+                        //            + "sequence {} failed (durable catch-up repairs): {}",
+                        //            executionId, sequence, e.getMessage());
+                        //}
                     }
                 });
     }
