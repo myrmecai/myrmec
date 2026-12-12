@@ -17,28 +17,28 @@ import ai.myrmec.engine._protocol.payload.ExecutionCancelPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionPolicyUpdatePayload;
 import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
 import ai.myrmec.engine._protocol.payload.InteractionMessagePayload;
+import ai.myrmec.engine._protocol.payload.InteractionRequestPayload;
 import ai.myrmec.engine._protocol.payload.OrchestrationExecutionStartPayload;
 import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.inference.execution.SessionPolicyService;
-import ai.myrmec.engine.node.HostFrameRelayService;
+import ai.myrmec.engine.spi.transport.AgentFrame;
+import ai.myrmec.engine.spi.transport.MessageTransport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Engine→host execution commands (§8.1/§8.8) over the host socket — local or
- * relayed (§20, decision H5): the frame is serialized once and handed to
- * {@link HostFrameRelayService}, which delivers it to the owning replica's
- * socket directly when the instance is homed here, or relays it over the HTTP
- * mesh when the instance lives on a peer (falling back to a local socket if
- * one exists, per the relay's failure semantics).
+ * Engine→host execution commands (§8.1/§8.8): the frame is serialized once and
+ * handed to the pluggable {@link MessageTransport}, which delivers it to the
+ * replica holding the session's agent socket (resolving ownership internally
+ * from durable session state, or via a broker's consumer group in EE).
  */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class ExecutionCommandSender {
 
-    private final HostFrameRelayService relayService;
+    private final MessageTransport transport;
     private final SessionRepository sessionRepository;
     private final ObjectMapper objectMapper;
 
@@ -82,7 +82,7 @@ public class ExecutionCommandSender {
         envelope.setTurn(execution.getSequenceNo());
         try {
             String json = objectMapper.writeValueAsString(envelope);
-            boolean sent = relayService.sendDedicated(session.getId(), session.getHostInstanceId(), json);
+            boolean sent = transport.sendToAgent(AgentFrame.raw(session.getId(), json));
             if (!sent) {
                 // Channel not bound yet — queue for the bind flush.
                 pendingStarts.put(session.getId(), json);
@@ -107,7 +107,7 @@ public class ExecutionCommandSender {
             // caller surfaces to the sender — the conversation path never
             // parks a start. (The execution-keyed variant above keeps its
             // bind-flush queue for the legacy workflow path.)
-            return relayService.sendDedicated(sessionId, session.getHostInstanceId(), json);
+            return transport.sendToAgent(AgentFrame.raw(sessionId, json));
         } catch (Exception e) {
             return false;
         }
@@ -122,7 +122,7 @@ public class ExecutionCommandSender {
         if (session == null) {
             return;
         }
-        boolean sent = relayService.sendDedicated(sessionId, session.getHostInstanceId(), json);
+        boolean sent = transport.sendToAgent(AgentFrame.raw(sessionId, json));
         if (!sent) {
             // Still unbound (shouldn't happen on a bind flush) — re-queue.
             pendingStarts.put(sessionId, json);
@@ -139,7 +139,7 @@ public class ExecutionCommandSender {
     /** §8.8: request cancellation. */
     public boolean cancel(SessionExecution execution, Session session, UUID dispatchId,
                           String reasonCode, int gracePeriodSeconds) {
-        return send(session.getHostInstanceId(), HostProtocol.EXECUTION_CANCEL,
+        return send(HostProtocol.EXECUTION_CANCEL,
                 null, new ExecutionCancelPayload(execution.getId(), dispatchId, reasonCode,
                         java.time.Instant.now(), gracePeriodSeconds),
                 execution.getId(), session.getId(), execution.getSequenceNo());
@@ -152,7 +152,7 @@ public class ExecutionCommandSender {
      */
     public boolean policyUpdate(SessionExecution execution, Session session, UUID dispatchId,
                                 ExecutionPolicyUpdatePayload payload) {
-        return send(session.getHostInstanceId(), HostProtocol.EXECUTION_POLICY_UPDATE,
+        return send(HostProtocol.EXECUTION_POLICY_UPDATE,
                 null, payload, execution.getId(), session.getId(), execution.getSequenceNo());
     }
 
@@ -161,7 +161,7 @@ public class ExecutionCommandSender {
      * SDK receives all execution.* frames there). Sets the envelope's {@code turn}
      * (the per-session {@code sequenceNo}) — the agent-channel identity model.
      */
-    private boolean send(UUID hostInstanceId, String type, String correlationId,
+    private boolean send(String type, String correlationId,
                          Object payload, UUID executionId, UUID sessionId, Integer turn) {
         HostProtocolEnvelope envelope = HostProtocolEnvelope.reply(type, correlationId, payload, objectMapper);
         envelope.setExecutionId(executionId);
@@ -169,7 +169,7 @@ public class ExecutionCommandSender {
         envelope.setTurn(turn);
         try {
             String json = objectMapper.writeValueAsString(envelope);
-            return relayService.sendDedicated(sessionId, hostInstanceId, json);
+            return transport.sendToAgent(AgentFrame.raw(sessionId, json));
         } catch (Exception e) {
             return false;
         }
@@ -188,7 +188,7 @@ public class ExecutionCommandSender {
                                  Map<String, Object> storedEnvelope) {
         try {
             String json = objectMapper.writeValueAsString(storedEnvelope);
-            boolean sent = relayService.sendDedicated(sessionId, hostInstanceId, json);
+            boolean sent = transport.sendToAgent(AgentFrame.raw(sessionId, json));
             if (!sent) {
                 log.debug("Persisted envelope {} undelivered on the dedicated channel "
                         + "(session {}) — outbox row stays PENDING", storedEnvelope.get("messageId"), sessionId);
@@ -208,6 +208,31 @@ public class ExecutionCommandSender {
      * into when unbound). Returns false when the channel is not bound or
      * the send failed — the caller surfaces the failure to the sender.
      */
+    /**
+     * Send a session-level {@code interaction.request} (workspace tree /
+     * search / status). No {@code turn} is stamped: these are between-turn
+     * queries, and the SDK's schema makes turn optional for this frame.
+     * Returns false when the dedicated channel is unbound.
+     */
+    public boolean sendInteractionRequest(UUID sessionId, String action,
+                                         Map<String, Object> args) {
+        Session session = sessionRepository.findById(sessionId).orElse(null);
+        if (session == null) {
+            return false;
+        }
+        HostProtocolEnvelope envelope = HostProtocolEnvelope.reply(
+                HostProtocol.INTERACTION_REQUEST, null,
+                new InteractionRequestPayload(action, args), objectMapper);
+        envelope.setSessionId(sessionId);
+        try {
+            String json = objectMapper.writeValueAsString(envelope);
+            return transport.sendToAgent(AgentFrame.raw(sessionId, json));
+        } catch (Exception e) {
+            log.warn("interaction.request send failed (session {}): {}", sessionId, e.getMessage());
+            return false;
+        }
+    }
+
     public boolean sendInteractionMessage(UUID sessionId, long turn, String text) {
         Session session = sessionRepository.findById(sessionId).orElse(null);
         if (session == null) {
@@ -221,7 +246,7 @@ public class ExecutionCommandSender {
         envelope.setTurn((int) turn);
         try {
             String json = objectMapper.writeValueAsString(envelope);
-            return relayService.sendDedicated(sessionId, session.getHostInstanceId(), json);
+            return transport.sendToAgent(AgentFrame.raw(sessionId, json));
         } catch (Exception e) {
             log.warn("interaction.message send failed (session {}): {}", sessionId, e.getMessage());
             return false;
