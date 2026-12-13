@@ -1404,7 +1404,7 @@ to:
 
 ```ts
 
-  constructor(config: AgentConfig, toHost: ToHost, channelOverride: AgentChannel) {
+  constructor(config: AgentConfig, toHost: ToHost, channelOverride?: AgentChannel) {
 
 ```
 
@@ -1428,7 +1428,7 @@ with:
 
 ```ts
 
-    this.channel = channelOverride  new AgentChannel({
+    this.channel = channelOverride ?? new AgentChannel({
 
       getAccessToken: () => Promise.resolve(this.accessToken),
 
@@ -1456,7 +1456,7 @@ Add this field to `SessionContext`:
 
   /** Uploads bounded binary workspace content to the engine. */
 
-  workspaceContentUploader: WorkspaceContentUploader;
+  workspaceContentUploader?: WorkspaceContentUploader;
 
 ```
 
@@ -1464,7 +1464,7 @@ Add this field to `CreateSessionContextOptions`:
 
 ```ts
 
-  workspaceContentUploader: WorkspaceContentUploader;
+  workspaceContentUploader?: WorkspaceContentUploader;
 
 ```
 
@@ -1478,7 +1478,7 @@ Replace the final return object of `createSessionContext(...)` with:
 
     paths, hostType, workspaceIntent: session.workspace,
 
-    ...(opts.workspaceContentUploader  { workspaceContentUploader: opts.workspaceContentUploader } : {}),
+    ...(opts.workspaceContentUploader ? { workspaceContentUploader: opts.workspaceContentUploader } : {}),
 
   };
 
@@ -1502,7 +1502,7 @@ Immediately before `this.context = createSessionContext(...)`, add:
 
     const workspaceContentUploader = this.engineApi
 
-       new WorkspaceContentUploader(this.engineApi)
+      ? new WorkspaceContentUploader(this.engineApi)
 
       : undefined;
 
@@ -1522,7 +1522,7 @@ In `agent-sdk/src/agent/agent.ts`, replace the try/catch body of `answerWorkspac
 
 ```ts
 
-    const uploader = this.context.workspaceContentUploader;
+    const uploader = this.context?.workspaceContentUploader;
 
     if (!uploader) {
 
@@ -1546,13 +1546,13 @@ In `agent-sdk/src/agent/agent.ts`, replace the try/catch body of `answerWorkspac
 
       const result = await uploader.upload({
 
-        sessionId: this.context.sessionId  "",
+        sessionId: this.context?.sessionId ?? "",
 
         bytes: file.bytes,
 
         metadata: {
 
-          requestId: requestId  "",
+          requestId: requestId ?? "",
 
           kind: "FILE",
 
@@ -1578,7 +1578,7 @@ In `agent-sdk/src/agent/agent.ts`, replace the try/catch body of `answerWorkspac
 
           code: "WORKSPACE_FILE_FAILED",
 
-          message: err instanceof Error  err.message : String(err),
+          message: err instanceof Error ? err.message : String(err),
 
         },
 
@@ -1596,7 +1596,7 @@ In `answerWorkspaceReview(...)`, replace:
 
       else if (action === MessageType.WORKSPACE_REVIEW_FILE) {
 
-        const relativePath = typeof args.path === "string"  args.path : "";
+        const relativePath = typeof args.path === "string" ? args.path : "";
 
         result = await service.file(relativePath);
 
@@ -1610,11 +1610,11 @@ with:
 
       else if (action === MessageType.WORKSPACE_REVIEW_FILE) {
 
-        const relativePath = typeof args.path === "string"  args.path : "";
+        const relativePath = typeof args.path === "string" ? args.path : "";
 
         const snapshot = await service.file(relativePath);
 
-        const uploader = this.context.workspaceContentUploader;
+        const uploader = this.context?.workspaceContentUploader;
 
         if (!uploader) {
 
@@ -1624,13 +1624,13 @@ with:
 
         result = await uploader.upload({
 
-          sessionId: this.context.sessionId  "",
+          sessionId: this.context?.sessionId ?? "",
 
           bytes: buildReviewContentBytes(snapshot),
 
           metadata: {
 
-            requestId: requestId  "",
+            requestId: requestId ?? "",
 
             kind: "REVIEW_FILE",
 
