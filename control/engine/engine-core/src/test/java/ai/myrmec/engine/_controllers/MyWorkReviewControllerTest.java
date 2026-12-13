@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentService;
 import ai.myrmec.engine.mywork.MyWorkService;
 import ai.myrmec.engine.workspace.WorkspaceQueryService;
 import ai.myrmec.engine.workspace.dto.ReviewCasToken;
@@ -22,7 +23,8 @@ class MyWorkReviewControllerTest {
     @Test
     void reviewEndpointsReturnAcceptedWithRequestId() {
         WorkspaceQueryService query = mock(WorkspaceQueryService.class);
-        MyWorkController controller = new MyWorkController(mock(MyWorkService.class), query);
+        MyWorkController controller = new MyWorkController(
+                mock(MyWorkService.class), query, mock(WorkspaceContentService.class));
         UUID conv = UUID.randomUUID();
         UUID listId = UUID.randomUUID();
         UUID applyId = UUID.randomUUID();

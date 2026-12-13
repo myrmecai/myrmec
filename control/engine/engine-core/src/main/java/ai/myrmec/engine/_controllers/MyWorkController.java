@@ -9,10 +9,15 @@ import ai.myrmec.engine.mywork.dto.AssistantTreeNode;
 import ai.myrmec.engine.mywork.dto.MyContinueRow;
 import ai.myrmec.engine.mywork.dto.MyWorkSummaryResponse;
 import ai.myrmec.engine.mywork.dto.MyWorkflowRow;
+import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentDownload;
+import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentService;
 import ai.myrmec.engine.workflow.WorkflowStatus;
 import ai.myrmec.engine.workspace.WorkspaceQueryService;
 import ai.myrmec.engine.workspace.dto.ReviewCasToken;
 import ai.myrmec.engine.workspace.dto.ReviewMutationRequest;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,6 +25,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -49,6 +55,7 @@ public class MyWorkController {
 
     private final MyWorkService myWorkService;
     private final WorkspaceQueryService workspaceQueryService;
+    private final WorkspaceContentService workspaceContentService;
 
     @GetMapping("/summary")
     @Operation(summary = "Counters + first-run hints for every My Work tab")
@@ -191,5 +198,17 @@ public class MyWorkController {
             @RequestBody ReviewMutationRequest request) {
         UUID requestId = workspaceQueryService.requestUndo(request.conversationId(), request.tokens());
         return ResponseEntity.accepted().body(Map.of("requestId", requestId.toString()));
+    }
+
+    @GetMapping("/workspace/content/{contentId}")
+    @Operation(summary = "Download workspace file/review content by opaque content id")
+    public ResponseEntity<Resource> workspaceContent(
+            @PathVariable UUID contentId,
+            Authentication authentication) {
+        WorkspaceContentDownload download =
+                workspaceContentService.download(contentId, authentication);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(download.mediaType()))
+                .body(new ByteArrayResource(download.bytes()));
     }
 }
