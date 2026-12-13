@@ -8,6 +8,8 @@
 > **Scope:** `@myrmec/agent-sdk`, Java engine, `packages/mywork`; MANAGED `git` workspaces only\
 > **Related:** [Remote Workspace Review & Apply v2.0](../../../../myrmec-ee/docs/remote_workspace_protocol_specification.md), [Agent SDK Workspace Resolution & Tree View](../../../../agent-sdk/docs/design/2026-12-09-workspace-resolution-tree-view.md)
 
+> **File-content transport note (2026-12-13):** review-file content bytes are transported via the [Workspace Content Transfer design](./2026-12-13-workspace-content-transfer-design.md), not inline in WebSocket or SSE result frames.
+
 ---
 
 ## 1. Goal and product behavior

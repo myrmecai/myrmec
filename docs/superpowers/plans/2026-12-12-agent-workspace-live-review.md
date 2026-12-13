@@ -8,6 +8,8 @@
 
 **Tech Stack:** TypeScript ESM (`@myrmec/agent-sdk`, React/TypeScript MyWork), Vitest and `node:test`, Java 21 / Spring Boot 3 (`engine-core`), Maven/JUnit/Mockito, Git worktrees, REST + WebSocket interaction envelopes, SSE, CSS modules.
 
+> **File-content transport note (2026-12-13):** review-file content bytes are transported via the [Workspace Content Transfer plan](./2026-12-13-workspace-content-transfer.md), not inline in WebSocket or SSE result frames.
+
 ## Global Constraints
 
 - Approved spec: `myrmec/docs/superpowers/specs/2026-12-12-agent-workspace-live-review-design.md`, commit `00aad7d`.
