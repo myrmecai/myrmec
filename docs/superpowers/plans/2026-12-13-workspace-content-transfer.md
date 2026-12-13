@@ -3860,7 +3860,7 @@ Add this callback immediately after `const refreshReviewRef = useRef(refreshRevi
 
     } catch (err) {
 
-      const message = err instanceof Error  err.message : "Workspace content fetch failed.";
+      const message = err instanceof Error ? err.message : "Workspace content fetch failed.";
 
       setState((prev) => applyContentError(
 
@@ -3900,9 +3900,9 @@ In `useWorkspacePane.ts`, inside `handleFrame`, immediately after the `message.c
 
           type: frame.type as WorkspaceFrame["type"],
 
-          requestId: typeof p.requestId === "string"  p.requestId : null,
+          requestId: typeof p.requestId === "string" ? p.requestId : null,
 
-          action: typeof p.action === "string"  p.action : null,
+          action: typeof p.action === "string" ? p.action : null,
 
           ok: p.ok === true,
 
