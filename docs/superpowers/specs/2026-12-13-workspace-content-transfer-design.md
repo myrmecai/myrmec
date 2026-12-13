@@ -41,6 +41,7 @@ It does not change the live review model, CAS tokens, apply/undo semantics, or c
 11. v1 uses one bounded HTTP binary upload per content snapshot and one HTTP binary fetch by `contentId`.
 12. No chunked/resumable uploads, object-store presigned URLs, or UI-side SSE chunk reassembly in v1.
 13. No same-node affinity and no changes to apply/undo, live-diff review state, CAS semantics, commit/push, or target-branch behavior.
+14. Engine workspace implementation classes live under `ai.myrmec.engine.harness.runtime.workspace`; DTOs live under `ai.myrmec.engine.harness.runtime.workspace.dto`; controllers remain under `ai.myrmec.engine._controllers`. Existing `WorkspaceQueryService` and review DTOs are migrated to the new package.
 
 ---
 
@@ -73,6 +74,23 @@ This design reuses those patterns through a dedicated workspace-content service.
 ---
 
 ## 5. Architecture
+
+### 5.0 Engine Java package layout
+
+All engine-side workspace implementation classes use the package `ai.myrmec.engine.harness.runtime.workspace`:
+
+- new workspace-content service, store, entity, records, repository, and cleanup sweeper;
+- existing `WorkspaceQueryService`;
+- existing `ReviewCasToken` and `ReviewMutationRequest` DTOs, moved to `ai.myrmec.engine.harness.runtime.workspace.dto`;
+- corresponding unit tests.
+
+Controllers remain in their existing controller packages:
+
+- `ai.myrmec.engine._controllers.MyWorkController`;
+- `ai.myrmec.engine._controllers.runtime.WorkspaceContentAgentController`;
+- controller tests under `ai.myrmec.engine._controllers`.
+
+No engine workspace implementation class remains under `ai.myrmec.engine.workspace` after the package migration. This is a structural package move only; REST paths, WebSocket/SSE frame types, database schema, and runtime behavior remain unchanged.
 
 ### 5.1 Storage abstraction
 
@@ -352,4 +370,4 @@ Internal consistency: all sections use default DB metadata plus BlobStore bytes,
 
 Scope check: one implementation plan can cover SDK uploader/descriptor changes, engine content service/controller/schema/cleanup, and MyWork descriptor-driven fetch/rendering.
 
-Ambiguity check: storage default, optional add-ons, forbidden persisted identifiers, protocol fields, bounds, endpoint shapes, authorization source, error handling, multi-node behavior, and non-goals are explicit.
+Ambiguity check: storage default, optional add-ons, forbidden persisted identifiers, protocol fields, bounds, endpoint shapes, authorization source, error handling, multi-node behavior, engine Java package layout, and non-goals are explicit.
