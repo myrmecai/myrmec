@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+    <changeSet id="042-workspace-content-blobs" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="workspace_content_blobs" />
+            </not>
+        </preConditions>
+        <createTable tableName="workspace_content_blobs">
+            <column name="content_id" type="uuid">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="session_id" type="uuid">
+                <constraints nullable="false" />
+            </column>
+            <column name="storage_key" type="varchar(512)">
+                <constraints nullable="false" />
+            </column>
+            <column name="size_bytes" type="bigint">
+                <constraints nullable="false" />
+            </column>
+            <column name="sha256" type="varchar(64)">
+                <constraints nullable="false" />
+            </column>
+            <column name="media_type" type="varchar(150)">
+                <constraints nullable="false" />
+            </column>
+            <column name="is_binary" type="boolean">
+                <constraints nullable="false" />
+            </column>
+            <column name="truncated" type="boolean">
+                <constraints nullable="false" />
+            </column>
+            <column name="expires_at" type="timestamp with time zone">
+                <constraints nullable="false" />
+            </column>
+            <column name="created_at" type="timestamp with time zone">
+                <constraints nullable="false" />
+            </column>
+            <column name="format_version" type="int">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+        <createIndex tableName="workspace_content_blobs" indexName="idx_workspace_content_blobs_session_id">
+            <column name="session_id" />
+        </createIndex>
+        <createIndex tableName="workspace_content_blobs" indexName="idx_workspace_content_blobs_expires_at">
+            <column name="expires_at" />
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>
