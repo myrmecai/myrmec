@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Myrmec Authors
-package ai.myrmec.engine.workspace;
+package ai.myrmec.engine.harness.runtime.workspace;
 
 import ai.myrmec.engine._protocol.HostProtocol;
 import ai.myrmec.engine._system.exception.BadRequestException;
@@ -11,7 +11,7 @@ import ai.myrmec.engine.harness.runtime.run.HarnessRun;
 import ai.myrmec.engine.harness.runtime.run.HarnessRunRepository;
 import ai.myrmec.engine.harness.runtime.session.Session;
 import ai.myrmec.engine.harness.runtime.session.SessionRepository;
-import ai.myrmec.engine.workspace.dto.ReviewCasToken;
+import ai.myrmec.engine.harness.runtime.workspace.dto.ReviewCasToken;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 

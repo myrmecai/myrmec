@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Myrmec Authors
-package ai.myrmec.engine.workspace;
+package ai.myrmec.engine.harness.runtime.workspace;
 
 import ai.myrmec.engine._protocol.HostProtocol;
 import ai.myrmec.engine._system.exception.BadRequestException;
@@ -152,7 +152,7 @@ class WorkspaceQueryServiceTest {
         UUID conv = UUID.randomUUID(), sess = UUID.randomUUID();
         liveSession(conv, sess);
         UUID requestId = service.requestApply(conv, List.of(
-                new ai.myrmec.engine.workspace.dto.ReviewCasToken("a.ts", "base", "agent", "a.ts:base:agent")));
+                new ai.myrmec.engine.harness.runtime.workspace.dto.ReviewCasToken("a.ts", "base", "agent", "a.ts:base:agent")));
         ArgumentCaptor<Map<String, Object>> captor = argsCaptor();
         verify(sender).sendInteractionRequest(eq(sess),
                 eq(HostProtocol.WORKSPACE_ACTION_REVIEW_APPLY), captor.capture());
@@ -165,9 +165,9 @@ class WorkspaceQueryServiceTest {
         UUID conv = UUID.randomUUID(), sess = UUID.randomUUID();
         liveSession(conv, sess);
         assertThrows(BadRequestException.class, () -> service.requestApply(conv, List.of(
-                new ai.myrmec.engine.workspace.dto.ReviewCasToken("../secret", null, "agent", "x"))));
-        List<ai.myrmec.engine.workspace.dto.ReviewCasToken> tooMany = java.util.stream.IntStream.range(0, 1001)
-                .mapToObj(i -> new ai.myrmec.engine.workspace.dto.ReviewCasToken("a" + i, null, "h", "t"))
+                new ai.myrmec.engine.harness.runtime.workspace.dto.ReviewCasToken("../secret", null, "agent", "x"))));
+        List<ai.myrmec.engine.harness.runtime.workspace.dto.ReviewCasToken> tooMany = java.util.stream.IntStream.range(0, 1001)
+                .mapToObj(i -> new ai.myrmec.engine.harness.runtime.workspace.dto.ReviewCasToken("a" + i, null, "h", "t"))
                 .toList();
         assertThrows(BadRequestException.class, () -> service.requestApply(conv, tooMany));
     }

@@ -11,12 +11,12 @@ import static org.mockito.Mockito.when;
 
 import ai.myrmec.engine._controllers.runtime.WorkspaceContentAgentController;
 import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentDescriptor;
+import ai.myrmec.engine.harness.runtime.workspace.WorkspaceQueryService;
 import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentDownload;
 import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentService;
 import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentUploadCommand;
 import ai.myrmec.engine.harness.runtime.workspace.dto.WorkspaceContentUploadResponse;
 import ai.myrmec.engine.mywork.MyWorkService;
-import ai.myrmec.engine.workspace.WorkspaceQueryService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
