@@ -484,9 +484,9 @@ In `agent-sdk/src/agent/workspace/WorktreeFileReader.ts`, replace:
 
       path: relative,
 
-      content: isBinary  null : bytes.toString("utf8"),
+      content: isBinary ? null : bytes.toString("utf8"),
 
-      encoding: isBinary  null : "utf8",
+      encoding: isBinary ? null : "utf8",
 
       truncated: bytes.length > this.maxBytes,
 
@@ -512,9 +512,9 @@ with:
 
       path: relative,
 
-      content: isBinary  null : bounded.toString("utf8"),
+      content: isBinary ? null : bounded.toString("utf8"),
 
-      encoding: isBinary  null : "utf8",
+      encoding: isBinary ? null : "utf8",
 
       truncated: bytes.length > this.maxBytes,
 
@@ -792,7 +792,7 @@ Add this private method after `post(...)`:
 
       }
 
-      return (text  JSON.parse(text) : {}) as T;
+      return (text ? JSON.parse(text) : {}) as T;
 
     } finally {
 
@@ -3692,9 +3692,9 @@ export function applyContentBytes(
 
   if (request.kind === "FILE") {
 
-    editor.content = request.isBinary  null : text;
+    editor.content = request.isBinary ? null : text;
 
-    editor.contentEncoding = request.isBinary  null : "utf8";
+    editor.contentEncoding = request.isBinary ? null : "utf8";
 
     editor.contentBinary = request.isBinary;
 
