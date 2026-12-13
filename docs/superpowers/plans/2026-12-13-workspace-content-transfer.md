@@ -3472,11 +3472,11 @@ Replace `WorkspaceFrame.result` union with:
 
 - [ ] **Step 4: Add binary client method**
 
-In `packages/mywork/src/client/mywork-client.ts`, add this private method to `ClientCore` after `request(...)`:
+In `packages/mywork/src/client/mywork-client.ts`, add this public method to `ClientCore` after `request(...)`:
 
 ```ts
 
-  private async getBytes(path: string): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  async getBytes(path: string): Promise<{ bytes: Uint8Array; mediaType: string }> {
 
     const res = await fetch(this.url(path), {
 
@@ -3494,7 +3494,7 @@ In `packages/mywork/src/client/mywork-client.ts`, add this private method to `Cl
 
       bytes: new Uint8Array(buffer),
 
-      mediaType: res.headers.get("Content-Type")  "application/octet-stream",
+      mediaType: res.headers.get("Content-Type") ?? "application/octet-stream",
 
     };
 
