@@ -3438,9 +3438,9 @@ Add these fields to `RevealTarget`:
 
 ```ts
 
-  contentDescriptor: WorkspaceContentDescriptor | null;
+  contentDescriptor?: WorkspaceContentDescriptor | null;
 
-  reviewContentDescriptor: WorkspaceContentDescriptor | null;
+  reviewContentDescriptor?: WorkspaceContentDescriptor | null;
 
 ```
 
