@@ -2824,7 +2824,7 @@ import ai.myrmec.engine._controllers.runtime.WorkspaceContentAgentController;
 
 import ai.myrmec.engine.mywork.MyWorkService;
 
-import ai.myrmec.engine.harness.runtime.workspace.WorkspaceQueryService;
+import ai.myrmec.engine.workspace.WorkspaceQueryService;
 
 import ai.myrmec.engine.harness.runtime.workspace.WorkspaceContentDescriptor;
 
