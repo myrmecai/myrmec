@@ -96,7 +96,10 @@ public class OptionalDataSeedService {
 
     /** Env prefixes for the three test models (primary + two sub-agents). */
     public static final List<String> MODEL_ENV_PREFIXES =
-            List.of("MYRMEC_TEST_PRIMARY", "MYRMEC_TEST_SUBAGENT1", "MYRMEC_TEST_SUBAGENT2");
+            List.of("MYRMEC_TEST_PRIMARY", "MYRMEC_TEST_PRIMARY_MODEL2",
+                    "MYRMEC_TEST_SUBAGENT1", "MYRMEC_TEST_SUBAGENT2");
+
+    private static final String PRIMARY_MODEL2_PREFIX = "MYRMEC_TEST_PRIMARY_MODEL2";
 
     private static final String PROVIDERS_JSON = "seed-data/optional/model-providers.json";
     private static final String MODELS_JSON = "seed-data/optional/models.json";
@@ -729,6 +732,14 @@ public class OptionalDataSeedService {
     }
 
     private String env(String name) {
-        return environment.getProperty(name);
+        return environment.getProperty(compactModel2EnvKey(name));
+    }
+
+    private String compactModel2EnvKey(String name) {
+        if (!name.startsWith(PRIMARY_MODEL2_PREFIX + "_MODEL_")) {
+            return name;
+        }
+        String suffix = name.substring((PRIMARY_MODEL2_PREFIX + "_MODEL_").length());
+        return PRIMARY_MODEL2_PREFIX + "_" + suffix;
     }
 }

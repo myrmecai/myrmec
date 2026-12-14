@@ -61,12 +61,72 @@ class SoftwareExpertSeedTest {
                 .containsExactly("software-expert-primary", "coder", "reviewer");
     }
 
+    @Test
+    void modelEnvPrefixesIncludePrimaryModel2() {
+        assertThat(OptionalDataSeedService.MODEL_ENV_PREFIXES)
+                .contains("MYRMEC_TEST_PRIMARY_MODEL2");
+    }
+
+    @Test
+    void compactModel2EnvKeysAreResolved() {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("MYRMEC_TEST_PRIMARY_MODEL2_PROVIDER", "ollama")
+                .withProperty("MYRMEC_TEST_PRIMARY_MODEL2_ID", "hy4:cloud")
+                .withProperty("MYRMEC_TEST_PRIMARY_MODEL2_ENDPOINT", "http://localhost:11434/v1")
+                .withProperty("MYRMEC_TEST_PRIMARY_MODEL2_API_KEY", "");
+        setEnvironment(service, environment);
+        setObjectMapper(service, objectMapper);
+
+        java.lang.reflect.Method envMethod;
+        try {
+            envMethod = OptionalDataSeedService.class.getDeclaredMethod("env", String.class);
+            envMethod.setAccessible(true);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+
+        assertThat(invoke(envMethod, service, "MYRMEC_TEST_PRIMARY_MODEL2_MODEL_PROVIDER"))
+                .isEqualTo("ollama");
+        assertThat(invoke(envMethod, service, "MYRMEC_TEST_PRIMARY_MODEL2_MODEL_ID"))
+                .isEqualTo("hy4:cloud");
+        assertThat(invoke(envMethod, service, "MYRMEC_TEST_PRIMARY_MODEL2_MODEL_ENDPOINT"))
+                .isEqualTo("http://localhost:11434/v1");
+        assertThat(invoke(envMethod, service, "MYRMEC_TEST_PRIMARY_MODEL2_MODEL_API_KEY"))
+                .isEqualTo("");
+    }
+
     private <T> List<T> readList(String path, Class<T> type) throws Exception {
         ClassPathResource resource = new ClassPathResource(path);
         try (InputStream in = resource.getInputStream()) {
             CollectionType listType = objectMapper.getTypeFactory()
                     .constructCollectionType(List.class, type);
             return objectMapper.readValue(in, listType);
+        }
+    }
+
+    private Object invoke(java.lang.reflect.Method method, Object target, String arg) {
+        try {
+            return method.invoke(target, arg);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void setEnvironment(OptionalDataSeedService service, Environment environment) {
+        setField(service, "environment", environment);
+    }
+
+    private void setObjectMapper(OptionalDataSeedService service, ObjectMapper objectMapper) {
+        setField(service, "objectMapper", objectMapper);
+    }
+
+    private void setField(OptionalDataSeedService service, String name, Object value) {
+        try {
+            Field field = OptionalDataSeedService.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(service, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 }
