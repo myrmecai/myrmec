@@ -284,12 +284,12 @@ class HarnessWorkspaceSpecResolverTest {
 
     @Test
     void gitSpecWithoutAvailableTokenEmitsNullCredentialRef() throws Exception {
-        Map<String, Object> source = Map.of(
-                "repoUrl", "https://example.invalid/repo.git",
-                "sourceBranch", "main",
-                "sourceBaseCommit", null,
-                "targetBranch", null,
-                "credentialRef", null);
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("repoUrl", "https://example.invalid/repo.git");
+        source.put("sourceBranch", "main");
+        source.put("sourceBaseCommit", null);
+        source.put("targetBranch", null);
+        source.put("credentialRef", null);
 
         SessionOpenPayload.Workspace workspace = resolver.resolve(
                 harnessId, Map.of("kind", "git", "source", source), tokenUnavailable);
