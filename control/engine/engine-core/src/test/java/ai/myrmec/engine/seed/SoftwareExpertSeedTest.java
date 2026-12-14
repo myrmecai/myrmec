@@ -95,12 +95,37 @@ class SoftwareExpertSeedTest {
                 .isEqualTo("");
     }
 
+    @Test
+    void assistantSeedLoaderReadsBothAssistants() {
+        setEnvironment(service, new MockEnvironment());
+        setObjectMapper(service, objectMapper);
+
+        List<AssistantSeed> seeds = invokeLoadAssistantSeeds(service);
+
+        assertThat(seeds).hasSize(2);
+        assertThat(seeds).extracting(a -> a.assistant().name())
+                .containsExactly("Fullstack Developer", "Software Expert");
+    }
+
     private <T> List<T> readList(String path, Class<T> type) throws Exception {
         ClassPathResource resource = new ClassPathResource(path);
         try (InputStream in = resource.getInputStream()) {
             CollectionType listType = objectMapper.getTypeFactory()
                     .constructCollectionType(List.class, type);
             return objectMapper.readValue(in, listType);
+        }
+    }
+
+    private List<AssistantSeed> invokeLoadAssistantSeeds(OptionalDataSeedService service) {
+        try {
+            java.lang.reflect.Method method = OptionalDataSeedService.class
+                    .getDeclaredMethod("loadAssistantSeeds");
+            method.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            List<AssistantSeed> seeds = (List<AssistantSeed>) method.invoke(service);
+            return seeds;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 

@@ -106,7 +106,7 @@ public class OptionalDataSeedService {
     private static final String PROFILES_JSON = "seed-data/optional/agent-profiles.json";
     private static final String TEAMS_JSON = "seed-data/optional/teams.json";
     private static final String TOOLS_JSON = "seed-data/optional/tools.json";
-    private static final String ASSISTANT_JSON = "seed-data/optional/assistant.json";
+    private static final String ASSISTANTS_JSON = "seed-data/optional/assistants.json";
     private static final String WORKSPACE_SECRET_NAME = "workspace-repo-token";
     private static final String WORKSPACE_TOKEN_ENV = "MYRMEC_TEST_WORKSPACE_TOKEN";
 
@@ -152,14 +152,21 @@ public class OptionalDataSeedService {
     }
 
     /**
-     * Seed the assistant from {@code assistant.json}: create the parent row
-     * (idempotent by team+name) and its role bindings (idempotent by
-     * assistant+alias). References profiles by alias and the team by name.
+     * Seed assistants from {@code assistants.json}: create parent rows
+     * (idempotent by team+name) and their role bindings (idempotent by
+     * assistant+alias). References profiles by alias and teams by name.
      */
     @Transactional
     public void seedAssistant(Map<String, UUID> profileIds, Map<String, UUID> teamIds) {
-        AssistantSeed seed = loadAssistantSeed();
+        for (AssistantSeed seed : loadAssistantSeeds()) {
+            seedAssistant(seed, profileIds, teamIds);
+        }
+    }
 
+    private void seedAssistant(
+            AssistantSeed seed,
+            Map<String, UUID> profileIds,
+            Map<String, UUID> teamIds) {
         UUID teamId = teamIds.get(seed.assistant().team());
         if (teamId == null) {
             throw new IllegalStateException(
@@ -174,19 +181,16 @@ public class OptionalDataSeedService {
                     teamId,
                     seed.assistant().name(),
                     seed.assistant().description(),
-                    null); // no creator for seeded assistant
+                    null);
             log.info("Seeded assistant: {} ({})", assistant.getName(), assistant.getId());
         }
 
-        // Bindings live on the assistant VERSION via a 1:1 harness. Idempotency:
-        // if the assistant already has a published version, its harness is frozen.
         if (assistant.getCurrentVersionId() != null) {
             log.info("Assistant {} already published; harness frozen at version {}",
                     assistant.getId(), assistant.getCurrentVersionId());
             return;
         }
 
-        // Attach bindings to the open draft's harness, then publish.
         AssistantVersion draft = assistantVersionService.getOpenDraft(assistant.getId());
         Harness harness = harnessRepository.findById(draft.getId()).orElse(null);
         if (harness == null) {
@@ -222,10 +226,6 @@ public class OptionalDataSeedService {
         assistantVersionService.publish(assistant.getId(), null);
         log.info("Published seeded assistant {} with frozen harness bindings", assistant.getId());
 
-        // Best-effort: generate + persist the harness command policy from the
-        // now-frozen bindings. The LLM (ollama) may not be reachable at boot;
-        // on failure the policy is simply deferred and can be generated later
-        // via POST /admin/harnesses/{id}/command-policy.
         try {
             Map<String, Object> policy = harnessCommandPolicyService.generate(harness.getId());
             harnessCommandPolicyService.persist(harness.getId(), policy);
@@ -236,13 +236,15 @@ public class OptionalDataSeedService {
         }
     }
 
-    /** Load the assistant seed. */
-    private AssistantSeed loadAssistantSeed() {
-        ClassPathResource resource = new ClassPathResource(ASSISTANT_JSON);
+    /** Load the list-shaped assistant catalog. */
+    private List<AssistantSeed> loadAssistantSeeds() {
+        ClassPathResource resource = new ClassPathResource(ASSISTANTS_JSON);
         try (InputStream in = resource.getInputStream()) {
-            return objectMapper.readValue(in, AssistantSeed.class);
+            JavaType listType = objectMapper.getTypeFactory()
+                    .constructCollectionType(List.class, AssistantSeed.class);
+            return objectMapper.readValue(in, listType);
         } catch (IOException e) {
-            throw new IllegalStateException("Failed to read assistant seed: " + ASSISTANT_JSON, e);
+            throw new IllegalStateException("Failed to read assistants seed: " + ASSISTANTS_JSON, e);
         }
     }
 
@@ -344,7 +346,7 @@ public class OptionalDataSeedService {
     @Transactional
     public Map<String, UUID> seedTeams(UUID workspaceCredentialSecretId) {
         WorkspaceSeedConfig workspace = WorkspaceSeedConfig.from(environment, workspaceCredentialSecretId);
-        String workspaceTeamName = loadAssistantSeed().assistant().team();
+        String workspaceTeamName = loadAssistantSeeds().get(0).assistant().team();
         List<TeamSeed> teams = loadTeamCatalog();
         Map<String, UUID> idsByName = new LinkedHashMap<>();
 

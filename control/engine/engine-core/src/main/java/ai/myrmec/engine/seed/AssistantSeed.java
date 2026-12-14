@@ -5,7 +5,7 @@ package ai.myrmec.engine.seed;
 import java.util.List;
 
 /**
- * Seed DTO for an assistant, read from {@code seed-data/optional/assistant.json}.
+ * Seed DTO for one assistant, read from {@code seed-data/optional/assistants.json}.
  * Mirrors the {@code Assistant} identity fields plus the role bindings
  * (which reference agent profiles by alias).
  */
