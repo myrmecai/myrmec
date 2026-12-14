@@ -251,7 +251,7 @@ public class SessionContextAssembler {
                 resumeOf, snapshot.profile(), snapshot.workspace(), snapshot.policy(),
                 snapshot.task(),
                 channelOffer(sessionId, hostInstance.getId()),
-                sealCredentials(session, hostInstance, credentialRefsOf(snapshot)));
+                sealCredentials(session, hostInstance, credentialRefsOf(snapshot), snapshot.workspace()));
     }
 
     /**
@@ -465,9 +465,14 @@ public class SessionContextAssembler {
      * Empty list when the session needs no credentials at all.
      */
     private List<SessionCredential> sealCredentials(Session session, AgentHostInstance instance,
-            Map<String, String> credentialRefToApiKey) {
+            Map<String, String> credentialRefToApiKey, SessionOpenPayload.Workspace workspace) {
         requireDispatchableModelAccessMode(session);
-        if (credentialRefToApiKey.isEmpty() && resolveWorkspaceToken(session.getTeamId()) == null) {
+        boolean workspaceCredentialRequired = "git".equals(workspace.kind())
+                && workspace.source() != null
+                && WORKSPACE_CREDENTIAL_REF.equals(workspace.source().credentialRef());
+        String repoToken = workspaceCredentialRequired
+                ? resolveWorkspaceToken(session.getTeamId()) : null;
+        if (credentialRefToApiKey.isEmpty() && repoToken == null) {
             return List.of();
         }
         List<SessionCredential> credentials = new ArrayList<>();
@@ -480,7 +485,6 @@ public class SessionContextAssembler {
                             instance.getAgentHostId(), session.getId(), PURPOSE_MODEL,
                             e.getValue())));
         }
-        String repoToken = resolveWorkspaceToken(session.getTeamId());
         if (repoToken != null) {
             credentials.add(new SessionCredential(WORKSPACE_CREDENTIAL_REF, PURPOSE_WORKSPACE,
                     credentialEnvelopeService.buildEnvelope(instance.getId(),

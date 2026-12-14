@@ -3,15 +3,23 @@
 package ai.myrmec.engine.harness.runtime.session;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ai.myrmec.engine._protocol.SessionCredential;
 import ai.myrmec.engine._protocol.payload.SessionOpenPayload;
+import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.harness.Harness;
 import ai.myrmec.engine.harness.HarnessRepository;
+import ai.myrmec.engine.inference.security.CredentialEnvelopeService;
+import ai.myrmec.engine.inference.security.SecureEnvelope;
+import ai.myrmec.engine.secret.SecretPayload;
+import ai.myrmec.engine.secret.SecretResolverService;
 import ai.myrmec.engine.team.Team;
 import ai.myrmec.engine.team.TeamRepository;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,6 +36,8 @@ class SessionContextAssemblerWorkspaceTest {
 
     @Mock private TeamRepository teamRepository;
     @Mock private HarnessRepository harnessRepository;
+    @Mock private CredentialEnvelopeService credentialEnvelopeService;
+    @Mock private SecretResolverService secretResolverService;
     @InjectMocks private SessionContextAssembler assembler;
 
     @BeforeEach
@@ -35,6 +45,10 @@ class SessionContextAssemblerWorkspaceTest {
         ReflectionTestUtils.setField(
                 assembler, "harnessWorkspaceSpecResolver", new HarnessWorkspaceSpecResolver());
         ReflectionTestUtils.setField(assembler, "harnessRepository", harnessRepository);
+        ReflectionTestUtils.setField(
+                assembler, "credentialEnvelopeService", credentialEnvelopeService);
+        ReflectionTestUtils.setField(
+                assembler, "secretResolverService", secretResolverService);
     }
 
     @Test
@@ -121,5 +135,57 @@ class SessionContextAssemblerWorkspaceTest {
 
         assertThat(workspace.kind()).isEqualTo("none");
         verify(teamRepository, never()).findById(teamId);
+    }
+
+    @Test
+    void localWorkspaceDoesNotResolveOrSealTeamToken() {
+        Session session = new Session();
+        session.setId(UUID.randomUUID());
+        session.setTeamId(UUID.randomUUID());
+        AgentHostInstance instance = new AgentHostInstance();
+        ReflectionTestUtils.setField(instance, "id", UUID.randomUUID());
+        ReflectionTestUtils.setField(instance, "agentHostId", UUID.randomUUID());
+        SessionOpenPayload.Workspace local =
+                new SessionOpenPayload.Workspace("local", null, null, null, null);
+
+        List<SessionCredential> credentials = ReflectionTestUtils.invokeMethod(
+                assembler, "sealCredentials", session, instance, Map.of(), local);
+
+        assertThat(credentials).isEmpty();
+        verify(teamRepository, never()).findById(session.getTeamId());
+    }
+
+    @Test
+    void gitWorkspaceWithCredentialRefSealsTeamToken() {
+        Session session = new Session();
+        session.setId(UUID.randomUUID());
+        session.setTeamId(UUID.randomUUID());
+        AgentHostInstance instance = new AgentHostInstance();
+        ReflectionTestUtils.setField(instance, "id", UUID.randomUUID());
+        ReflectionTestUtils.setField(instance, "agentHostId", UUID.randomUUID());
+        SessionOpenPayload.Workspace.GitSource source =
+                new SessionOpenPayload.Workspace.GitSource(
+                        "https://example.invalid/repo.git", "main", null, null, "repo-token");
+        SessionOpenPayload.Workspace git =
+                new SessionOpenPayload.Workspace("git", source, null, null, null);
+        Team team = new Team();
+        team.setWorkspaceCredentialSecretId(UUID.randomUUID());
+        SecretPayload payload = new SecretPayload.BearerToken("token-value");
+        when(teamRepository.findById(session.getTeamId())).thenReturn(Optional.of(team));
+        when(secretResolverService.resolve(team.getWorkspaceCredentialSecretId(), session.getTeamId()))
+                .thenReturn(payload);
+        when(credentialEnvelopeService.buildEnvelope(
+                instance.getId(), instance.getAgentHostId(), session.getId(),
+                "WORKSPACE_TOKEN", "token-value"))
+                .thenReturn(mock(SecureEnvelope.class));
+
+        List<SessionCredential> credentials = ReflectionTestUtils.invokeMethod(
+                assembler, "sealCredentials", session, instance, Map.of(), git);
+
+        assertThat(credentials).singleElement()
+                .satisfies(credential -> {
+                    assertThat(credential.credentialRef()).isEqualTo("repo-token");
+                    assertThat(credential.purpose()).isEqualTo("WORKSPACE_TOKEN");
+                });
     }
 }
