@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 The Myrmec Authors -->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+    <changeSet id="20261214-01-harness-workspace-spec" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="harness" columnName="workspace_spec_json"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="harness">
+            <column name="workspace_spec_json" type="text" remarks="Full session.open workspace spec override; null inherits Team workspace"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>
