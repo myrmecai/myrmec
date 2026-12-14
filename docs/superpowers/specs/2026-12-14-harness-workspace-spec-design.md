@@ -13,7 +13,7 @@ Store the complete, reusable workspace specification on the generic `Harness` en
 
 - The workspace spec is a per-harness setting, not a field on `AssistantVersion` or a special case in the seed.
 - `Harness` owns the spec because `harness.id` is already the published owner-version id for assistants and is intended to serve workflow owners as well.
-- Add one nullable `workspace_spec_json` JSONB column to `harness`; do not add a separate table in v1.
+- Add one nullable `workspace_spec_json` TEXT column to `harness`, mapped by `JsonMapConverter`; do not add a separate table in v1.
 - `null` means inherit the current Team-derived `none` or `git` workspace. A non-null spec is an explicit override.
 - `Software Expert` stores `{"kind":"local"}`. `Fullstack Developer` remains `null` and continues to inherit Team configuration.
 - The engine stores the same discriminated shape that the Agent SDK accepts: `none`, `git`, or `local`, with only branch-specific fields present.
@@ -35,25 +35,24 @@ Current source has a harness-row lifecycle gap: `OptionalDataSeedService` create
 
 ### Persistence
 
-Add Liquibase change `043-harness-workspace-spec.xml` with an `addColumn` changeSet for:
+Add Liquibase change `20261214-01-harness-workspace-spec.xml` with an `addColumn` changeSet for:
 
 - table: `harness`
 - column: `workspace_spec_json`
-- type: `jsonb`
+- type: `text`
 - nullable: `true`
 
-Use a `columnExists` precondition with `onFail="MARK_RAN"` so repeated startup is safe. The repository uses the same `addColumn` pattern in `041-harness-run-init-retry.xml`.
+Use a `columnExists` precondition with `onFail="MARK_RAN"` so repeated startup is safe. The repository uses the same `addColumn` pattern in `041-harness-run-init-retry.xml`; the date-prefixed filename follows the engine coding standards.
 
-Map the column on `Harness` as `Map<String, Object> workspaceSpec` with `@JdbcTypeCode(SqlTypes.JSON)` and `@Column(name = "workspace_spec_json", columnDefinition = "jsonb")`. This follows `HarnessCommandPolicy.policy`.
+Map the column on `Harness` as `Map<String, Object> workspaceSpec` with `@Convert(converter = JsonMapConverter.class)` and `@Column(name = "workspace_spec_json", columnDefinition = "text")`. This follows the mandatory engine coding standard that JSON columns use TEXT and a custom JPA converter for PostgreSQL/H2 compatibility. A nullable database column maps to a `null` Java map through JPA; an empty or blank converter value is treated as absent by the resolver.
 
 Detected stack:
 
 - Spring Boot `3.3.0` and Java `21` from `control/engine/pom.xml`.
-- Spring Boot 3.3 managed versions include Hibernate `6.5.3.Final`, Jackson `2.17.3`, and Liquibase `4.27.0`: <https://docs.spring.io/spring-boot/3.3/appendix/dependency-versions/coordinates.html>.
-- The Hibernate 6.5 JSON mapping guide states that the `JSON` type is used only when explicitly configured with `@JdbcTypeCode(SqlTypes.JSON)`: <https://docs.hibernate.org/orm/6.5/userguide/html_single/Hibernate_User_Guide.html#basic-mapping-json>.
-- The Hibernate `JdbcTypeCode` API documents that the annotation selects the JDBC type-code for a column mapping: <https://docs.hibernate.org/orm/6.5/javadocs/org/hibernate/annotations/JdbcTypeCode.html>.
-- PostgreSQL recommends `jsonb` for most JSON storage because it validates JSON and supports efficient processing and indexing: <https://www.postgresql.org/docs/current/datatype-json.html>.
+- Spring Boot 3.3 managed versions include Jackson `2.17.3` and Liquibase `4.27.0`: <https://docs.spring.io/spring-boot/3.3/appendix/dependency-versions/coordinates.html>.
+- The mandatory [engine-standards.instructions.md](../../../../.github/instructions/engine-standards.instructions.md) requires XML Liquibase changesets, date-prefixed filenames, `preConditions`, and TEXT plus `JsonMapConverter` for JSON columns.
 - Liquibase's `addColumn` reference describes adding a column to an existing table: <https://docs.liquibase.com/change-types/add-column.html>.
+- The existing [JsonMapConverter.java](../../../control/engine/engine-core/src/main/java/ai/myrmec/engine/_system/common/JsonMapConverter.java) is the project's database-agnostic `Map<String, Object>` converter.
 
 ### Spec shape and validation
 
@@ -133,7 +132,7 @@ Optional-data seed startup reconciles only the two assistants it owns. For each 
 
 Add focused Java tests:
 
-1. `Harness` maps `workspace_spec_json` with the existing JSON mapping pattern.
+1. `Harness` maps `workspace_spec_json` with `JsonMapConverter`; SQL null and blank/empty JSON both behave as no override.
 2. `AssistantSeed` loads the `Software Expert` local workspace spec and leaves `Fullstack Developer` null.
 3. `OptionalDataSeedService` creates a harness with the local spec before publish.
 4. Reconciliation applies the local spec to an already-published `Software Expert` harness and leaves other harness specs untouched.
