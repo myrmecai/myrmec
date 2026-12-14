@@ -74,5 +74,29 @@
       { "code": "TOOL_USE" },
       { "code": "LONG_CONTEXT" }
     ]
+  },
+  {
+    "code": "software-expert-primary",
+    "name": "Software Expert Primary",
+    "provider": "ollama",
+    "modelId": "hy4:cloud",
+    "apiEndpoint": "http://localhost:11434/v1",
+    "infraConfig": null,
+    "defaultParams": { "temperature": 0.2 },
+    "inputPrice": 0.200000,
+    "outputPrice": 0.400000,
+    "currency": "USD",
+    "contextWindowTokens": 262144,
+    "maxOutputTokens": 16384,
+    "trainingCutoffDate": null,
+    "releaseDate": null,
+    "capabilities": [
+      { "code": "INPUT_TEXT" },
+      { "code": "OUTPUT_TEXT" },
+      { "code": "STREAMING" },
+      { "code": "TOOL_USE" },
+      { "code": "LONG_CONTEXT" },
+      { "code": "THINKING" }
+    ]
   }
 ]

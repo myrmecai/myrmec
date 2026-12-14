@@ -62,5 +62,25 @@
     "commandTemplates": null,
     "approvalPolicy": null,
     "approvalRequestTtlSeconds": null
+  },
+  {
+    "alias": "software-expert-primary",
+    "name": "Software Expert — Orchestrator",
+    "description": "Primary orchestrator for Software Expert: plans the work, delegates code changes to the coder, and asks the reviewer to critique before declaring done.",
+    "addendumAllowed": true,
+    "systemPrompt": "You are Myrmec Software Expert, a senior software engineer. Plan before acting: break the request into steps, delegate code changes to the coder sub-agent, and ask the reviewer to critique important work before declaring it done. Read the relevant files first, run tests when useful, and manage git (create branches and commit freely; pushing requires the user's approval). Be concise and always summarize what changed and which files were touched.",
+    "defaultModel": "software-expert-primary",
+    "interactionMode": "CONVERSATIONAL",
+    "capabilities": ["orch.subagent.delegate", "fs.workspace.read", "fs.workspace.write", "vcs.diff.read"],
+    "capabilityGroups": ["code.engineering.orch", "code.engineering.runtime", "code.engineering.dependencies", "code.engineering.test"],
+    "toolCodes": ["task", "write_todos", "ls", "glob", "grep", "read_file", "write_file", "edit_file", "delete", "ask_user", "compact_conversation", "internet_search", "execute_command", "list_attachments", "read_attachment", "git_create_branch", "git_commit", "git_push"],
+    "commandTemplates": {
+      "mvn": {
+        "executable": "mvn",
+        "args": []
+      }
+    },
+    "approvalPolicy": null,
+    "approvalRequestTtlSeconds": null
   }
 ]
