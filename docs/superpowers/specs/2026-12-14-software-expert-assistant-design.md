@@ -12,8 +12,9 @@ Create a second optional-data assistant named `Software Expert`. It uses the mod
 ## Decisions
 
 - Creation path is the Java optional-data seed, not a setup script or direct API call.
-- The model is static-catalog based: `models.json` must contain an entry whose `modelId` matches `MYRMEC_TEST_PRIMARY_MODEL2_MODEL_ID`. No dynamic env-created model is added.
-- `MYRMEC_TEST_PRIMARY_MODEL2` becomes a recognized model env prefix so providers, secrets/connection configs, and models are seeded by the existing pipeline.
+- Exact non-secret variables are `MYRMEC_TEST_PRIMARY_MODEL2_PROVIDER=ollama`, `MYRMEC_TEST_PRIMARY_MODEL2_ID=hy4:cloud`, and `MYRMEC_TEST_PRIMARY_MODEL2_ENDPOINT=http://localhost:11434/v1`; `MYRMEC_TEST_PRIMARY_MODEL2_API_KEY` is blank and remains env-only.
+- The model is static-catalog based: `models.json` must contain an entry whose `modelId` matches `MYRMEC_TEST_PRIMARY_MODEL2_ID`. No dynamic env-created model is added.
+- `MYRMEC_TEST_PRIMARY_MODEL2` becomes a recognized model env prefix with a compatibility mapper: `_MODEL_PROVIDER` → `_PROVIDER`, `_MODEL_ID` → `_ID`, `_MODEL_ENDPOINT` → `_ENDPOINT`, and `_MODEL_API_KEY` → `_API_KEY`.
 - `Software Expert` uses the same `coder` and `reviewer` profiles as `Fullstack Developer`.
 - `git_push` is included in the new primary profile's `toolCodes`.
 - `git_push` remains an `IRREVERSIBLE` tool with normal user approval. It is not auto-approved and no credentials are added to source.
@@ -36,16 +37,16 @@ The workspace-team reconciliation remains tied to the existing `Fullstack Develo
 
 ### `models.json`
 
-Add one non-secret static model entry for the primary model of `Software Expert`. The entry must use the exact `modelId` supplied by `MYRMEC_TEST_PRIMARY_MODEL2_MODEL_ID`. Its `code` is the stable model code referenced by `software-expert-primary.defaultModel`.
+Add one non-secret static model entry for the primary model of `Software Expert` with `code` = `software-expert-primary`, `name` = `Software Expert Primary`, `provider` = `ollama`, `modelId` = `hy4:cloud`, and `apiEndpoint` = `http://localhost:11434/v1`. Its `code` is referenced by `software-expert-primary.defaultModel`.
 
-The entry includes the standard catalog metadata: name, provider, API endpoint, default parameters, prices, context/output token limits, and model capabilities. No API key is stored in JSON.
+The entry includes the standard catalog metadata: default parameters, prices, context/output token limits, and model capabilities. No API key is stored in JSON.
 
 ### `agent-profiles.json`
 
 Add a `software-expert-primary` profile with:
 
 - `name`: a unique display name for the new primary profile.
-- `defaultModel`: the `models.json` `code` for `MYRMEC_TEST_PRIMARY_MODEL2_MODEL_ID`.
+- `defaultModel`: `software-expert-primary`, the `models.json` `code` for `MYRMEC_TEST_PRIMARY_MODEL2_ID=hy4:cloud`.
 - `toolCodes`: the same tool set as the existing primary profile, including `git_push`.
 - `approvalPolicy`: `null`, preserving platform defaults.
 - `interactionMode`: `CONVERSATIONAL`.
@@ -60,6 +61,7 @@ Replace the single-assistant seed shape with a list of assistant definitions, or
 `OptionalDataSeedService` changes:
 
 - `MODEL_ENV_PREFIXES` includes `MYRMEC_TEST_PRIMARY_MODEL2` in addition to `MYRMEC_TEST_PRIMARY`, `MYRMEC_TEST_SUBAGENT1`, and `MYRMEC_TEST_SUBAGENT2`.
+- `env(...)` resolves the compact `MYRMEC_TEST_PRIMARY_MODEL2_*` key names through the compatibility mapper while preserving all existing `*_MODEL_*` names for other prefixes.
 - `seedModelProviders()`, `seedSecretsAndConnectionConfigs()`, and `seedModels()` iterate the expanded prefix list without further changes.
 - `seedAssistant(...)` iterates all assistant definitions and applies the existing create/find, harness binding, publish, and command-policy logic for each.
 - `seedTeams(...)` continues to use the existing `Fullstack Developer Team` as the workspace-enabled team.
@@ -67,8 +69,8 @@ Replace the single-assistant seed shape with a list of assistant definitions, or
 
 ## Error handling
 
-- Missing or blank `MYRMEC_TEST_PRIMARY_MODEL2_MODEL_PROVIDER` / `MYRMEC_TEST_PRIMARY_MODEL2_MODEL_ID` behaves like the existing model prefixes: the seed skips that model.
-- A configured model ID with no matching `models.json` entry logs the existing warning and skips the model.
+- Missing or blank `MYRMEC_TEST_PRIMARY_MODEL2_PROVIDER` / `MYRMEC_TEST_PRIMARY_MODEL2_ID` behaves like the existing model prefixes: the seed skips that model.
+- A configured `MYRMEC_TEST_PRIMARY_MODEL2_ID` with no matching `models.json` entry logs the existing warning and skips the model.
 - Existing published assistants are not mutated; their harnesses remain frozen.
 - Command-policy generation remains best-effort and deferred on failure, as it is today.
 - Secrets and API keys continue to come only from `Environment`; they are never serialized into seed JSON or logs.
