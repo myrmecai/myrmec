@@ -738,6 +738,7 @@ import static org.mockito.Mockito.when;
 
 import ai.myrmec.engine.harness.Harness;
 import ai.myrmec.engine.harness.HarnessRepository;
+import ai.myrmec.engine.harness.runtime.session.HarnessWorkspaceSpecResolver;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.Optional;
@@ -777,6 +778,8 @@ Add these tests:
         setField(service, "harnessRepository", harnessRepository);
         setField(service, "objectMapper", objectMapper);
         setField(service, "assistantRepository", assistantRepository);
+        setField(service, "harnessWorkspaceSpecResolver",
+                new HarnessWorkspaceSpecResolver());
         when(assistantRepository.findByTeamIdAndNameIgnoreCaseAndArchivedAtIsNull(
                 teamIds.get("Fullstack Developer Team"), "Software Expert"))
                 .thenReturn(Optional.of(softwareExpertAssistant(softwareExpertVersionId)));
@@ -993,6 +996,7 @@ Add imports to `SessionContextAssemblerWorkspaceTest.java`:
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import ai.myrmec.engine._protocol.SessionCredential;
 import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.harness.Harness;
 import ai.myrmec.engine.harness.HarnessRepository;
@@ -1202,19 +1206,13 @@ git commit -m "feat(engine): resolve harness workspace overrides"
 
 - [ ] **Step 1: Write the failing credential tests**
 
-Add these imports, which are not already present after Task 5:
+Add this import, which is not already present after Task 5:
 
 ```java
 import static org.mockito.Mockito.mock;
-
-import ai.myrmec.engine._protocol.SessionCredential;
-import ai.myrmec.engine.agent.AgentHostInstance;
-import ai.myrmec.engine.inference.security.SecureEnvelope;
-import ai.myrmec.engine.secret.SecretPayload;
-import java.util.List;
 ```
 
-The `when`, `never`, `verify`, `Optional`, `Map`, `Mock`, `ReflectionTestUtils`, `CredentialEnvelopeService`, and `SecretResolverService` imports were added by Task 5. The `@Mock` fields and `setUp()` wiring are already defined by Task 5:
+Task 5 already added `SessionCredential`, `AgentHostInstance`, `SecureEnvelope`, `SecretPayload`, `List`, `when`, `never`, `verify`, `Optional`, `Map`, `Mock`, `ReflectionTestUtils`, `CredentialEnvelopeService`, and `SecretResolverService`. The `@Mock` fields and `setUp()` wiring are already defined by Task 5:
 
 ```java
     @Mock private CredentialEnvelopeService credentialEnvelopeService;
@@ -1441,12 +1439,7 @@ git commit -m "docs: record harness workspace override"
 
 Do not stage unrelated pre-existing changes.
 
-From `C:\gitrepos\myrmecai\myrmec`, stage the plan:
-
-```powershell
-git add docs/superpowers/plans/2026-12-14-harness-workspace-spec.md
-git commit -m "docs: plan harness workspace spec implementation"
-```
+The implementation plan was committed before execution, so no `myrmec` documentation commit is needed in this task. All implementation-task commits in `myrmec` are made by Tasks 1–6; this task only commits the three named `myrmec-ee` docs.
 
 ---
 
