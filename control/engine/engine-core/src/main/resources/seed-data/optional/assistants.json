@@ -21,6 +21,9 @@
       { "roleType": "PRIMARY",   "agentAlias": "primary",  "profileAlias": "software-expert-primary", "promptAddendum": null },
       { "roleType": "SUB_AGENT", "agentAlias": "coder",    "profileAlias": "coder",    "promptAddendum": null },
       { "roleType": "SUB_AGENT", "agentAlias": "reviewer", "profileAlias": "reviewer", "promptAddendum": null }
-    ]
+    ],
+    "workspaceSpec": {
+      "kind": "local"
+    }
   }
 ]

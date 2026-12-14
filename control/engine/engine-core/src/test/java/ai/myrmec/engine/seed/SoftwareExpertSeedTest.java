@@ -3,12 +3,22 @@
 package ai.myrmec.engine.seed;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import ai.myrmec.engine.harness.Harness;
+import ai.myrmec.engine.harness.HarnessRepository;
+import ai.myrmec.engine.harness.runtime.session.HarnessWorkspaceSpecResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.type.CollectionType;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,6 +33,8 @@ class SoftwareExpertSeedTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     @Mock private Environment environment;
+    @Mock private HarnessRepository harnessRepository;
+    @Mock private ai.myrmec.engine.assistant.AssistantRepository assistantRepository;
     @InjectMocks private OptionalDataSeedService service;
 
     @Test
@@ -105,6 +117,69 @@ class SoftwareExpertSeedTest {
         assertThat(seeds).hasSize(2);
         assertThat(seeds).extracting(a -> a.assistant().name())
                 .containsExactly("Fullstack Developer", "Software Expert");
+    }
+
+    @Test
+    void softwareExpertCatalogContainsLocalWorkspaceSpec() throws Exception {
+        List<AssistantSeed> assistants = readList(
+                "seed-data/optional/assistants.json", AssistantSeed.class);
+        AssistantSeed softwareExpert = assistants.stream()
+                .filter(a -> "Software Expert".equals(a.assistant().name()))
+                .findFirst()
+                .orElseThrow();
+        AssistantSeed fullstackDeveloper = assistants.stream()
+                .filter(a -> "Fullstack Developer".equals(a.assistant().name()))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(softwareExpert.workspaceSpec()).containsExactly(
+                Map.entry("kind", "local"));
+        assertThat(fullstackDeveloper.workspaceSpec()).isNull();
+    }
+
+    @Test
+    void reconciliationAppliesCatalogSpecToPublishedSeededHarness() {
+        Map<String, UUID> teamIds = Map.of("Fullstack Developer Team", UUID.randomUUID());
+        UUID softwareExpertVersionId = UUID.randomUUID();
+        Harness harness = new Harness();
+        harness.setId(softwareExpertVersionId);
+        harness.setOwnerType("assistant");
+        harness.setWorkspaceSpec(null);
+        setField(service, "harnessRepository", harnessRepository);
+        setField(service, "objectMapper", objectMapper);
+        setField(service, "assistantRepository", assistantRepository);
+        setField(service, "harnessWorkspaceSpecResolver",
+                new HarnessWorkspaceSpecResolver());
+        when(assistantRepository.findByTeamIdAndNameIgnoreCaseAndArchivedAtIsNull(
+                teamIds.get("Fullstack Developer Team"), "Software Expert"))
+                .thenReturn(Optional.of(softwareExpertAssistant(softwareExpertVersionId)));
+        when(harnessRepository.findById(softwareExpertVersionId)).thenReturn(Optional.of(harness));
+        when(harnessRepository.save(any(Harness.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        invokeReconcile(service, teamIds);
+
+        assertThat(harness.getWorkspaceSpec()).containsExactly(Map.entry("kind", "local"));
+        verify(harnessRepository).save(harness);
+    }
+
+    private ai.myrmec.engine.assistant.Assistant softwareExpertAssistant(UUID versionId) {
+        ai.myrmec.engine.assistant.Assistant assistant =
+                new ai.myrmec.engine.assistant.Assistant();
+        assistant.setName("Software Expert");
+        assistant.setCurrentVersionId(versionId);
+        return assistant;
+    }
+
+    private void invokeReconcile(OptionalDataSeedService service, Map<String, UUID> teamIds) {
+        try {
+            Method method = OptionalDataSeedService.class.getDeclaredMethod(
+                    "reconcileAssistantWorkspaceSpecs", Map.class);
+            method.setAccessible(true);
+            method.invoke(service, teamIds);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private <T> List<T> readList(String path, Class<T> type) throws Exception {

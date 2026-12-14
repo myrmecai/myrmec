@@ -24,6 +24,7 @@ import ai.myrmec.engine.harness.Harness;
 import ai.myrmec.engine.harness.HarnessAgentBinding;
 import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
 import ai.myrmec.engine.harness.HarnessRepository;
+import ai.myrmec.engine.harness.runtime.session.HarnessWorkspaceSpecResolver;
 import ai.myrmec.engine.model.DeploymentType;
 import ai.myrmec.engine.model.HealthStatus;
 import ai.myrmec.engine.model.Model;
@@ -126,6 +127,7 @@ public class OptionalDataSeedService {
     private final HarnessRepository harnessRepository;
     private final HarnessAgentBindingRepository harnessAgentBindingRepository;
     private final ai.myrmec.engine.harness.HarnessCommandPolicyService harnessCommandPolicyService;
+    private final HarnessWorkspaceSpecResolver harnessWorkspaceSpecResolver;
     private final SecretService secretService;
     private final SecretRepository secretRepository;
     private final ConnectionConfigService connectionConfigService;
@@ -148,6 +150,7 @@ public class OptionalDataSeedService {
         Map<String, UUID> teamIds = seedTeams(workspaceCredentialSecretId);
         seedAgentHost();
         seedAssistant(profileIds, teamIds);
+        reconcileAssistantWorkspaceSpecs(teamIds);
         log.info("Optional test data seeded ({} provider(s))", providerCodes.size());
     }
 
@@ -197,9 +200,14 @@ public class OptionalDataSeedService {
             harness = new Harness();
             harness.setId(draft.getId());
             harness.setOwnerType("assistant");
-            harnessRepository.save(harness);
-            log.info("Seeded harness for assistant version {}", draft.getId());
         }
+        if (seed.workspaceSpec() != null) {
+            harnessWorkspaceSpecResolver.resolve(
+                    harness.getId(), seed.workspaceSpec(), () -> false);
+            harness.setWorkspaceSpec(seed.workspaceSpec());
+        }
+        harnessRepository.save(harness);
+        log.info("Seeded harness for assistant version {}", harness.getId());
 
         for (AssistantSeed.AgentRole role : seed.agentRoles()) {
             if (harnessAgentBindingRepository
@@ -233,6 +241,40 @@ public class OptionalDataSeedService {
         } catch (Exception e) {
             log.warn("Command-policy generation deferred for seeded harness {}: {}",
                     harness.getId(), e.getMessage());
+        }
+    }
+
+    private void reconcileAssistantWorkspaceSpecs(Map<String, UUID> teamIds) {
+        for (AssistantSeed seed : loadAssistantSeeds()) {
+            if (seed.workspaceSpec() == null) {
+                continue;
+            }
+            UUID teamId = teamIds.get(seed.assistant().team());
+            if (teamId == null) {
+                throw new IllegalStateException(
+                        "Assistant references unknown team '" + seed.assistant().team() + "'");
+            }
+            harnessWorkspaceSpecResolver.resolve(
+                    teamId, seed.workspaceSpec(), () -> false);
+            assistantRepository
+                    .findByTeamIdAndNameIgnoreCaseAndArchivedAtIsNull(teamId, seed.assistant().name())
+                    .map(Assistant::getCurrentVersionId)
+                    .filter(java.util.Objects::nonNull)
+                    .ifPresent(versionId -> {
+                        Harness harness = harnessRepository.findById(versionId).orElseGet(() -> {
+                            Harness created = new Harness();
+                            created.setId(versionId);
+                            created.setOwnerType("assistant");
+                            return created;
+                        });
+                        if (harness.getWorkspaceSpec() == null
+                                || harness.getWorkspaceSpec().isEmpty()) {
+                            harness.setWorkspaceSpec(seed.workspaceSpec());
+                            harnessRepository.save(harness);
+                            log.info("Reconciled workspace spec for seeded assistant '{}' harness {}",
+                                    seed.assistant().name(), versionId);
+                        }
+                    });
         }
     }
 

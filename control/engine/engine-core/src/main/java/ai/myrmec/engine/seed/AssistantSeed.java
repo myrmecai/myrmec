@@ -3,6 +3,7 @@
 package ai.myrmec.engine.seed;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Seed DTO for one assistant, read from {@code seed-data/optional/assistants.json}.
@@ -11,7 +12,8 @@ import java.util.List;
  */
 public record AssistantSeed(
         AssistantIdentity assistant,
-        List<AgentRole> agentRoles) {
+        List<AgentRole> agentRoles,
+        Map<String, Object> workspaceSpec) {
 
     /** Identity fields for the {@code assistants} row. */
     public record AssistantIdentity(
