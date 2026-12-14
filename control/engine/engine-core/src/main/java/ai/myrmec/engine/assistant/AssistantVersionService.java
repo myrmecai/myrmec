@@ -84,7 +84,7 @@ public class AssistantVersionService {
         draft.setDraftOwnerId(ownerId);
         draft.setParentVersionId(currentVersionId);
         draft = versionRepository.save(draft);
-    //    cloneBindingsForDraft(currentVersionId, draft.getId());
+        harnessService.cloneHarness(currentVersionId, draft.getId(), "assistant");
         return draft;
     }
 

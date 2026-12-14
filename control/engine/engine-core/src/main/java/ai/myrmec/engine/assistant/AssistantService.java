@@ -3,6 +3,7 @@ package ai.myrmec.engine.assistant;
 import ai.myrmec.engine._system.exception.BadRequestException;
 import ai.myrmec.engine._system.exception.DuplicateResourceException;
 import ai.myrmec.engine._system.exception.ResourceNotFoundException;
+import ai.myrmec.engine.harness.HarnessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class AssistantService {
     private final AssistantRepository assistantRepository;
     private final AssistantGrantRepository grantRepository;
     private final AssistantVersionService versionService;
+    private final HarnessService harnessService;
 
     // ==================== Parent lifecycle ====================
 
@@ -57,7 +59,8 @@ public class AssistantService {
         assistant.setCreatedBy(createdBy);
         Assistant saved = assistantRepository.save(assistant);
 
-        versionService.createInitialDraft(saved.getId(), createdBy);
+        AssistantVersion draft = versionService.createInitialDraft(saved.getId(), createdBy);
+        harnessService.createHarness(draft.getId(), "assistant", null);
 
         if (createdBy != null) {
             grantOwner(saved.getId(), createdBy);

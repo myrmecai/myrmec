@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -37,6 +38,29 @@ public class HarnessService {
      * @throws BadRequestException if any binding already has a pinned profile
      *                             version (re-publish is not supported)
      */
+    @Transactional
+    public Harness createHarness(UUID harnessId, String ownerType,
+            Map<String, Object> workspaceSpec) {
+        Harness harness = harnessRepository.findById(harnessId).orElseGet(() -> {
+            Harness created = new Harness();
+            created.setId(harnessId);
+            return created;
+        });
+        harness.setOwnerType(ownerType);
+        harness.setWorkspaceSpec(workspaceSpec);
+        Harness saved = harnessRepository.save(harness);
+        log.info("Created harness {} for owner type {}", saved.getId(), ownerType);
+        return saved;
+    }
+
+    @Transactional
+    public Harness cloneHarness(UUID sourceHarnessId, UUID targetHarnessId, String ownerType) {
+        Map<String, Object> workspaceSpec = harnessRepository.findById(sourceHarnessId)
+                .map(Harness::getWorkspaceSpec)
+                .orElse(null);
+        return createHarness(targetHarnessId, ownerType, workspaceSpec);
+    }
+
     @Transactional
     public void stampAgentProfileVersions(UUID harnessId) {
         List<HarnessAgentBinding> bindings = agentBindingRepository.findByHarnessId(harnessId);
