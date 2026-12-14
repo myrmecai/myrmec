@@ -24,6 +24,7 @@ import ai.myrmec.engine._system.common.Constants;
 import ai.myrmec.engine._system.common.DomainConstants.EntityStatus;
 import ai.myrmec.engine._system.common.DomainConstants.Scope;
 import ai.myrmec.engine._system.exception.BadRequestException;
+import ai.myrmec.engine._system.exception.ResourceNotFoundException;
 import ai.myrmec.engine.agent.AgentHostInstance;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
 import ai.myrmec.engine.agent.AgentProfile;
@@ -32,8 +33,10 @@ import ai.myrmec.engine.agent.AgentProfileVersion;
 import ai.myrmec.engine.agent.AgentProfileVersionRepository;
 import ai.myrmec.engine.agent.AgentProfileVersionService;
 import ai.myrmec.engine.harness.AgentRoleType;
+import ai.myrmec.engine.harness.Harness;
 import ai.myrmec.engine.harness.HarnessAgentBinding;
 import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
+import ai.myrmec.engine.harness.HarnessRepository;
 import ai.myrmec.engine.harness.runtime.context.InstructionAssetVersionResolver;
 import ai.myrmec.engine.inference.security.CredentialEnvelopeService;
 import ai.myrmec.engine.knowledge.KnowledgeSource;
@@ -92,6 +95,8 @@ public class SessionContextAssembler {
     private final AgentProfileVersionRepository agentProfileVersionRepository;
     private final HarnessAgentBindingRepository harnessAgentBindingRepository;
     private final ai.myrmec.engine.harness.HarnessCommandPolicyService harnessCommandPolicyService;
+    private final HarnessRepository harnessRepository;
+    private final HarnessWorkspaceSpecResolver harnessWorkspaceSpecResolver;
     private final ObjectMapper objectMapper;
     private final ai.myrmec.engine.node.NodeRegistryService nodeRegistryService;
 
@@ -205,7 +210,7 @@ public class SessionContextAssembler {
                 null,        // labels
                 null,        // resumeOf
                 ensemble.profile(),
-                resolveWorkspace(teamId),
+                resolveWorkspace(harnessId, teamId),
                 resolvePolicy(serviceType, ensemble, harnessId),
                 task,
                 null,        // channel — filled on accept
@@ -593,8 +598,21 @@ public class SessionContextAssembler {
         }
     }
 
-    /** V2 discriminated workspace union: none | git | local. */
-    private SessionOpenPayload.Workspace resolveWorkspace(UUID teamId) {
+    /** V2 discriminated workspace union: harness override first, Team fallback second. */
+    private SessionOpenPayload.Workspace resolveWorkspace(UUID harnessId, UUID teamId) {
+        Harness harness = harnessRepository.findById(harnessId)
+                .orElseThrow(() -> ResourceNotFoundException.of("Harness", harnessId));
+        SessionOpenPayload.Workspace override = harnessWorkspaceSpecResolver.resolve(
+                harnessId, harness.getWorkspaceSpec(),
+                () -> resolveWorkspaceToken(teamId) != null);
+        if (override != null) {
+            return override;
+        }
+        return resolveWorkspaceFromTeam(teamId);
+    }
+
+    /** Current Team-derived V2 workspace: none | git. */
+    private SessionOpenPayload.Workspace resolveWorkspaceFromTeam(UUID teamId) {
         Team team = teamRepository.findById(teamId).orElse(null);
         if (team == null || team.getWorkspaceRepoUrl() == null
                 || team.getWorkspaceRepoUrl().isBlank()) {
