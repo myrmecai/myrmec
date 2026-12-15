@@ -1007,9 +1007,15 @@ const cwd = livePath;
 Create the store and provider:
 
 ```ts
+const stateRoot = opts.sessionStateRoot ?? path.join(
+  process.platform === "win32"
+    ? (process.env.TEMP ?? "C:\\Windows\\Temp")
+    : "/tmp",
+  "myrmec-session-state",
+);
 const store = new WorkingSetStore({
   sessionId,
-  sessionStateRoot: opts.sessionStateRoot ?? path.join(process.cwd(), ".myrmec-session-state"),
+  sessionStateRoot: stateRoot,
   livePath,
   baseCommitSha: paths.baseCommitSha ?? null,
 });
@@ -1317,4 +1323,5 @@ git -C C:\gitrepos\myrmecai\myrmec commit -m "docs: plan unified working-set rev
 - Placeholder scan: no `TBD`, `TODO`, `implement later`, or unspecified implementation steps remain. Where a test file uses an existing private constructor pattern, the plan names the file and exact assertion.
 - Type consistency: `WorkingSetStore`, `WorkingSetJournal`, `PendingEntry`, `WorkspaceProvider`, `sessionStateRoot`, `livePath`, `reviewMode`, `acceptLabel`, `settleResolvedEditors`, `applied`, and `undone` are used consistently.
 - Known implementation risk: `createSessionContext` must become async or `WorkingSetStore.init()` must be lazy; Task 8 explicitly chooses async and updates its single caller.
+- State-root resolution: the global constraint wins over the earlier Task 8 fallback. `createSessionContext` uses `opts.sessionStateRoot` or an OS-temp `myrmec-session-state` fallback, never a directory under `livePath`; `WorkingSetStore` enforces containment outside `livePath`.
 - Known v1 limitation: multi-root LOCAL returns an unwrapped CompositeBackend. This does not satisfy working-set tracking for multiple folders; Task 8 adds the explicit code comment that composite backends are intentionally not wrapped until per-root journals exist. Task 11 verifies the full suite with this limitation documented.
