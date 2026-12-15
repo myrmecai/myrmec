@@ -391,8 +391,8 @@ export class WorkingSetStore {
   }
 
   async stageBaseline(relativePath: string, bytes: Buffer | null): Promise<string | null> {
-    if (bytes === null) return null;
     return this.enqueue(async () => {
+      if (bytes === null) return null;
       const name = createHash("sha256").update(relativePath).digest("hex");
       const destination = path.join(this.paths.shadowPath, name);
       if (await exists(destination)) return name;
@@ -409,20 +409,27 @@ export class WorkingSetStore {
   }
 
   async discardBaseline(baselineFile: string | null): Promise<void> {
-    if (baselineFile === null) return;
-    if (!HEX64_RE.test(baselineFile)) throw new Error("Invalid baselineFile");
-    return this.enqueue(() => rm(path.join(this.paths.shadowPath, baselineFile), { force: true }));
+    return this.enqueue(async () => {
+      if (baselineFile === null) return;
+      if (!HEX64_RE.test(baselineFile)) throw new Error("Invalid baselineFile");
+      await rm(path.join(this.paths.shadowPath, baselineFile), { force: true });
+    });
   }
 
   async readBaseline(entry: { baselineFile: string | null }): Promise<Buffer | null> {
-    if (entry.baselineFile === null) return null;
-    if (!HEX64_RE.test(entry.baselineFile)) throw new Error("Invalid baselineFile");
-    return this.enqueue(() => readFile(path.join(this.paths.shadowPath, entry.baselineFile)));
+    return this.enqueue(async () => {
+      if (entry.baselineFile === null) return null;
+      if (!HEX64_RE.test(entry.baselineFile)) throw new Error("Invalid baselineFile");
+      return readFile(path.join(this.paths.shadowPath, entry.baselineFile));
+    });
   }
 
   async cleanup(): Promise<void> {
-    this.closed = true;
-    return this.enqueue(() => rm(this.paths.root, { recursive: true, force: true }));
+    if (this.closed) return;
+    return this.enqueue(async () => {
+      this.closed = true;
+      await rm(this.paths.root, { recursive: true, force: true });
+    });
   }
 
   private async enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -528,7 +535,7 @@ export type { WorkingSetJournal };
 npm test -- src/agent/workspace/WorkingSetStore.test.ts
 ```
 
-Expected: PASS, 4 tests.
+Expected: PASS, 9 tests. The four brief tests cover state outside `livePath`, absent baselines, inside-`livePath` rejection, and first-baseline preservation. Add five focused tests covering synchronous cleanup close, queued-before-close rejection, invalid `baselineFile`, malformed journal, and no cross-worker lock exports.
 
 - [ ] **Step 5: Commit**
 
