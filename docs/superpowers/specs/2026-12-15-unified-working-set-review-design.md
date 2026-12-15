@@ -13,6 +13,7 @@ Make MyWork display workspace contents and review diffs for LOCAL workspaces, an
 
 - Use one writable live tree for both LOCAL and MANAGED Git.
 - Use a session-scoped shadow baseline and pending-review journal for every workspace kind.
+- v1 assumes exactly one active Agent worker per session; the journal is atomic and reloadable on worker restart/resume, not concurrently writable by multiple active workers. No cross-worker OS lock is required in v1.
 - Use copy-before-first-write: shadow bytes are captured only for paths modified by supported SDK file edit tools.
 - Keep pending edits saved in the live tree so tests, builds, and terminal commands see changed files.
 - Generate diffs from shadow base bytes vs current live bytes, not from `git diff`, `HEAD`, or a physical base/agent worktree pair.
@@ -20,6 +21,7 @@ Make MyWork display workspace contents and review diffs for LOCAL workspaces, an
 - Keep existing `worktree.*` SSE frame names and content-descriptor endpoints for protocol compatibility.
 - Do not require Git for LOCAL tree or review.
 - Do not implement a VS Code-native `IdeBridge`, unsaved editor-buffer integration, file watchers, or native VS Code working-set controls in v1.
+- Do not implement cross-worker OS locking, concurrent active worker coordination, or multi-process write arbitration in v1.
 - Keep `workspace.search` out of v1; the existing engine route remains but no new local search producer is added.
 - Preserve the engine and generic workspace action bridge unchanged.
 - Do not read, copy, log, or commit `.env` values.
@@ -84,7 +86,7 @@ shadowPath  = sessionStateRoot/working-sets/<sessionId>/base
 journalPath = sessionStateRoot/working-sets/<sessionId>/journal.json
 ```
 
-The shadow directory starts empty. It stores only baseline bytes or `ABSENT` markers for paths touched by supported SDK edit tools. The journal is atomic and reloadable on worker restart/resume. At session terminal close, the SDK removes `shadowPath` and `journalPath`; stale state from a prior terminated session is ignored or deleted at startup. The engine does not persist these bytes. Existing `FILE` and `REVIEW_FILE` content descriptors remain session-scoped and TTL-bound.
+The shadow directory starts empty. It stores only baseline bytes or `ABSENT` markers for paths touched by supported SDK edit tools. The journal is atomic and reloadable on worker restart/resume under the v1 assumption of exactly one active Agent worker per session; concurrent active writers are out of scope and require a future cross-worker lock design. No cross-worker OS lock is part of v1. At session terminal close, the SDK removes `shadowPath` and `journalPath`; stale state from a prior terminated session is ignored or deleted at startup. The engine does not persist these bytes. Existing `FILE` and `REVIEW_FILE` content descriptors remain session-scoped and TTL-bound.
 
 ## Components
 
@@ -275,6 +277,7 @@ No engine behavior should change. Run `mvn -pl engine-core clean test` from `con
 - No Agent SDK source changes to the V2 `session.open` workspace schema.
 - No `workspace.search` local producer in v1.
 - No VS Code-native `IdeBridge`, unsaved editor-buffer integration, file watcher, or native VS Code working-set controls in v1.
+- No cross-worker OS lock, concurrent active worker coordination, or multi-process write arbitration in v1.
 - No new raw credentials, filesystem paths on the wire, or secrets in logs.
 - No change to `Software Expert` model, profiles, sub-agents, or `git_push` behavior.
 - No REST/draft API exposure for harness workspace specs.

@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - Work in place on the current branches; do not create worktrees.
-- Execute inline with no subagents.
+- Execute with Ollama-only subagents: implementer `ollama-models/glm-5.4:cloud` from Task 2 onward, reviewer `ollama-models/hy4:cloud`; no non-Ollama fallback.
 - Do not read, copy, log, or commit `.env` values.
 - Every new source file starts with the two-line SPDX header for its language.
 - Preserve unrelated pre-existing changes, especially in `myrmec-ee`.
@@ -20,8 +20,10 @@
 - Do not add engine REST or database schema changes.
 - Do not add a `workspace.search` local producer in v1.
 - Do not implement VS Code-native `IdeBridge`, unsaved editor-buffer integration, file watchers, or native VS Code working-set controls in v1.
+- Do not implement cross-worker OS locking, concurrent active worker coordination, or multi-process write arbitration in v1.
 - Use one writable live tree for both LOCAL and MANAGED Git.
 - Use a session-scoped shadow baseline and pending-review journal for every workspace kind.
+- v1 assumes exactly one active Agent worker per session; the journal is atomic and reloadable on worker restart/resume, not concurrently writable by multiple active workers. No cross-worker OS lock is required in v1.
 - Use copy-before-first-write: shadow bytes are captured only for paths modified by supported SDK file edit tools.
 - Keep pending edits saved in the live tree so tests, builds, and terminal commands see changed files.
 - Generate diffs from shadow base bytes vs current live bytes, not from `git diff`, `HEAD`, or a physical base/agent worktree pair.
@@ -199,17 +201,20 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): add session state 
   - `type ReviewMode = "working-set" | "git-worktree";`
   - `interface PendingEntry { path: string; baseHash: string | null; agentHash: string | null; baseSizeBytes: number | null; agentSizeBytes: number | null; isBinary: boolean; casToken: string; baselineFile: string | null; recoveryRequired?: boolean; }`
   - `interface WorkingSetJournal { version: 1; baseCommitSha: string | null; entries: Record<string, PendingEntry>; }`
-  - `class WorkingSetStore { constructor(opts: { sessionId: string; sessionStateRoot: string; livePath: string; baseCommitSha?: string | null }); init(): Promise<void>; load(): Promise<WorkingSetJournal>; save(journal): Promise<void>; stageBaseline(relativePath, bytes|null): Promise<string>; discardBaseline(baselineFile): Promise<void>; readBaseline(entry): Promise<Buffer|null>; cleanup(): Promise<void>; paths: { root; shadowPath; journalPath }; }`
+  - `class WorkingSetStore { constructor(opts: { sessionId: string; sessionStateRoot: string; livePath: string; baseCommitSha?: string | null }); init(): Promise<void>; load(): Promise<WorkingSetJournal>; save(journal): Promise<void>; stageBaseline(relativePath, bytes|null): Promise<string | null>; discardBaseline(baselineFile): Promise<void>; readBaseline(entry): Promise<Buffer|null>; cleanup(): Promise<void>; paths: { root; shadowPath; journalPath }; }`
+- v1 scope: exactly one active Agent worker per session. No cross-worker OS lock, lock directory, stale lock quarantine, or multi-process write arbitration is required. A per-instance promise queue is sufficient because a restarted worker reloads the persisted journal before accepting writes.
 
-- [ ] **Step 1: Write the failing store test**
+- [ ] **Step 1: Replace Task 2 with the simplified single-worker store**
 
-Create `agent-sdk/src/agent/workspace/WorkingSetStore.test.ts`:
+The current Task 2 implementation in `agent-sdk/src/agent/workspace/WorkingSetStore.ts` and `WorkingSetStore.test.ts` has accumulated a cross-worker OS-lock design that is out of scope. Replace both files with the simple single-worker implementation below. Keep `WorkingSetTypes.ts` unchanged except for any shape needed by the code below.
+
+Create/overwrite `agent-sdk/src/agent/workspace/WorkingSetStore.test.ts`:
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Myrmec Authors
 import { describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { WorkingSetStore } from "./WorkingSetStore.js";
@@ -263,6 +268,34 @@ describe("WorkingSetStore", () => {
     expect(baselineFile).toBeNull();
     await rm(temp, { recursive: true, force: true });
   });
+
+  it("rejects a state root inside livePath", async () => {
+    const temp = await mkdtemp(path.join(tmpdir(), "working-set-store-"));
+    const livePath = path.join(temp, "live");
+    await mkdir(livePath, { recursive: true });
+    expect(() => new WorkingSetStore({
+      sessionId: "session-3",
+      sessionStateRoot: path.join(livePath, "state"),
+      livePath,
+    })).toThrow("outside livePath");
+    await rm(temp, { recursive: true, force: true });
+  });
+
+  it("preserves the first baseline for a path", async () => {
+    const temp = await mkdtemp(path.join(tmpdir(), "working-set-store-"));
+    const store = new WorkingSetStore({
+      sessionId: "session-4",
+      sessionStateRoot: path.join(temp, "state"),
+      livePath: path.join(temp, "live"),
+    });
+    await store.init();
+    const first = await store.stageBaseline("a.ts", Buffer.from("first", "utf8"));
+    const second = await store.stageBaseline("a.ts", Buffer.from("second", "utf8"));
+    expect(second).toBe(first);
+    const bytes = await store.readBaseline({ baselineFile: first });
+    expect(bytes?.toString("utf8")).toBe("first");
+    await rm(temp, { recursive: true, force: true });
+  });
 });
 ```
 
@@ -272,7 +305,7 @@ describe("WorkingSetStore", () => {
 npm test -- src/agent/workspace/WorkingSetStore.test.ts
 ```
 
-Expected: FAIL because `WorkingSetStore` does not exist.
+Expected: FAIL against the current over-engineered store or any missing simplified behavior.
 
 - [ ] **Step 3: Implement types and store**
 
@@ -302,15 +335,17 @@ export interface WorkingSetJournal {
 }
 ```
 
-Create `agent-sdk/src/agent/workspace/WorkingSetStore.ts`:
+Overwrite `agent-sdk/src/agent/workspace/WorkingSetStore.ts` with the simplified single-worker store below. It uses a per-instance promise queue for same-worker async operations, validates the journal shape, enforces lexical containment outside `livePath`, rejects unsafe baselines, and preserves first baseline bytes. It intentionally does not implement cross-worker OS locks, stale lock quarantine, or multi-process write arbitration.
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Myrmec Authors
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { WorkingSetJournal } from "./WorkingSetTypes.js";
+import type { PendingEntry, WorkingSetJournal } from "./WorkingSetTypes.js";
+
+const HEX64_RE = /^[0-9a-f]{64}$/;
 
 export interface WorkingSetStoreOptions {
   sessionId: string;
@@ -321,9 +356,17 @@ export interface WorkingSetStoreOptions {
 
 export class WorkingSetStore {
   readonly paths: { root: string; shadowPath: string; journalPath: string };
+  private queue: Promise<void> = Promise.resolve();
+  private closed = false;
 
   constructor(private readonly opts: WorkingSetStoreOptions) {
-    const root = path.join(opts.sessionStateRoot, "working-sets", safe(opts.sessionId));
+    if (opts.sessionId.trim() === "") throw new Error("sessionId is required");
+    const livePath = path.resolve(opts.livePath);
+    const stateRoot = path.resolve(opts.sessionStateRoot);
+    assertOutside(stateRoot, livePath);
+    const segment = makeRootSegment(opts.sessionId);
+    const root = path.join(stateRoot, "working-sets", segment);
+    assertOutside(root, livePath);
     this.paths = {
       root,
       shadowPath: path.join(root, "base"),
@@ -332,13 +375,78 @@ export class WorkingSetStore {
   }
 
   async init(): Promise<void> {
-    await mkdir(this.paths.shadowPath, { recursive: true });
-    await this.load();
+    return this.enqueue(async () => {
+      await mkdir(this.paths.shadowPath, { recursive: true });
+      await this.loadUnlocked();
+    });
   }
 
   async load(): Promise<WorkingSetJournal> {
+    return this.enqueue(() => this.loadUnlocked());
+  }
+
+  async save(journal: WorkingSetJournal): Promise<void> {
+    validateJournal(journal);
+    return this.enqueue(() => this.saveUnlocked(journal));
+  }
+
+  async stageBaseline(relativePath: string, bytes: Buffer | null): Promise<string | null> {
+    if (bytes === null) return null;
+    return this.enqueue(async () => {
+      const name = createHash("sha256").update(relativePath).digest("hex");
+      const destination = path.join(this.paths.shadowPath, name);
+      if (await exists(destination)) return name;
+      await mkdir(this.paths.shadowPath, { recursive: true });
+      const temp = `${destination}.${randomUUID()}.tmp`;
+      await writeFile(temp, bytes);
+      try {
+        await rename(temp, destination);
+      } finally {
+        await rm(temp, { force: true });
+      }
+      return name;
+    });
+  }
+
+  async discardBaseline(baselineFile: string | null): Promise<void> {
+    if (baselineFile === null) return;
+    if (!HEX64_RE.test(baselineFile)) throw new Error("Invalid baselineFile");
+    return this.enqueue(() => rm(path.join(this.paths.shadowPath, baselineFile), { force: true }));
+  }
+
+  async readBaseline(entry: { baselineFile: string | null }): Promise<Buffer | null> {
+    if (entry.baselineFile === null) return null;
+    if (!HEX64_RE.test(entry.baselineFile)) throw new Error("Invalid baselineFile");
+    return this.enqueue(() => readFile(path.join(this.paths.shadowPath, entry.baselineFile)));
+  }
+
+  async cleanup(): Promise<void> {
+    this.closed = true;
+    return this.enqueue(() => rm(this.paths.root, { recursive: true, force: true }));
+  }
+
+  private async enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.closed) throw new Error("WorkingSetStore is closed");
+    const previous = this.queue;
+    let release!: () => void;
+    this.queue = new Promise<void>((resolve) => { release = resolve; });
+    await previous.catch(() => undefined);
     try {
-      return JSON.parse(await readFile(this.paths.journalPath, "utf8")) as WorkingSetJournal;
+      if (this.closed) throw new Error("WorkingSetStore is closed");
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  private async loadUnlocked(): Promise<WorkingSetJournal> {
+    try {
+      const text = await readFile(this.paths.journalPath, "utf8");
+      try {
+        return validateJournal(JSON.parse(text));
+      } catch (err) {
+        throw new Error(`Invalid journal: ${(err as Error).message}`, { cause: err });
+      }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
       const journal: WorkingSetJournal = {
@@ -346,46 +454,72 @@ export class WorkingSetStore {
         baseCommitSha: this.opts.baseCommitSha ?? null,
         entries: {},
       };
-      await this.save(journal);
+      await this.saveUnlocked(journal);
       return journal;
     }
   }
 
-  async save(journal: WorkingSetJournal): Promise<void> {
+  private async saveUnlocked(journal: WorkingSetJournal): Promise<void> {
+    validateJournal(journal);
     await mkdir(this.paths.root, { recursive: true });
-    const temp = `${this.paths.journalPath}.${process.pid}.tmp`;
+    const temp = `${this.paths.journalPath}.${randomUUID()}.tmp`;
     await writeFile(temp, JSON.stringify(journal, null, 2), "utf8");
-    await rename(temp, this.paths.journalPath);
-  }
-
-  async stageBaseline(relativePath: string, bytes: Buffer | null): Promise<string | null> {
-    if (bytes === null) return null;
-    const name = createHash("sha256").update(relativePath).digest("hex");
-    const destination = path.join(this.paths.shadowPath, name);
-    const temp = `${destination}.${process.pid}.tmp`;
-    await writeFile(temp, bytes);
-    await rename(temp, destination);
-    return name;
-  }
-
-  async discardBaseline(baselineFile: string | null): Promise<void> {
-    if (baselineFile === null) return;
-    await rm(path.join(this.paths.shadowPath, baselineFile), { force: true });
-  }
-
-  async readBaseline(entry: { baselineFile: string | null }): Promise<Buffer | null> {
-    if (entry.baselineFile === null) return null;
-    return readFile(path.join(this.paths.shadowPath, entry.baselineFile));
-  }
-
-  async cleanup(): Promise<void> {
-    await rm(this.paths.root, { recursive: true, force: true });
+    try {
+      await rename(temp, this.paths.journalPath);
+    } finally {
+      await rm(temp, { force: true });
+    }
   }
 }
 
-function safe(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]/g, "_");
+function assertOutside(candidate: string, livePath: string): void {
+  const rel = path.relative(livePath, path.resolve(candidate));
+  const inside = rel === "" || (!path.isAbsolute(rel) && !rel.split(path.sep).includes(".."));
+  if (inside) throw new Error(`Working-set state must be outside livePath: ${candidate}`);
 }
+
+function makeRootSegment(sessionId: string): string {
+  const safe = sessionId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const hash = createHash("sha256").update(sessionId).digest("hex").slice(0, 12);
+  return `${safe}-${hash}`;
+}
+
+function validateJournal(value: unknown): WorkingSetJournal {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("journal must be an object");
+  const journal = value as Record<string, unknown>;
+  if (journal.version !== 1) throw new Error("unsupported journal version");
+  if (journal.baseCommitSha !== null && typeof journal.baseCommitSha !== "string") throw new Error("baseCommitSha must be string or null");
+  if (typeof journal.entries !== "object" || journal.entries === null || Array.isArray(journal.entries)) throw new Error("entries must be an object");
+  for (const [key, entry] of Object.entries(journal.entries)) validateEntry(key, entry);
+  return journal as unknown as WorkingSetJournal;
+}
+
+function validateEntry(key: string, value: unknown): void {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`entry ${key} must be an object`);
+  const entry = value as Record<string, unknown>;
+  const stringOrNull = ["path", "baseHash", "agentHash", "casToken", "baselineFile"] as const;
+  for (const field of stringOrNull) {
+    const v = entry[field];
+    if (v !== null && typeof v !== "string") throw new Error(`entry ${key}.${field} must be string or null`);
+  }
+  if (entry.path !== key) throw new Error(`entry ${key}.path must match key`);
+  if (entry.baselineFile !== null && !HEX64_RE.test(entry.baselineFile as string)) throw new Error(`entry ${key}.baselineFile is invalid`);
+  for (const field of ["baseSizeBytes", "agentSizeBytes"] as const) {
+    const v = entry[field];
+    if (v !== null && (!Number.isSafeInteger(v) || (v as number) < 0)) throw new Error(`entry ${key}.${field} must be a non-negative integer or null`);
+  }
+  if (typeof entry.isBinary !== "boolean") throw new Error(`entry ${key}.isBinary must be boolean`);
+  if (entry.recoveryRequired !== undefined && typeof entry.recoveryRequired !== "boolean") throw new Error(`entry ${key}.recoveryRequired must be boolean`);
+}
+
+async function exists(file: string): Promise<boolean> {
+  return stat(file).then(() => true, (err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return false;
+    throw err;
+  });
+}
+
+export type { WorkingSetJournal };
 ```
 
 - [ ] **Step 4: Run passing test**
@@ -394,14 +528,14 @@ function safe(value: string): string {
 npm test -- src/agent/workspace/WorkingSetStore.test.ts
 ```
 
-Expected: PASS, 2 tests.
+Expected: PASS, 4 tests.
 
 - [ ] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
 git -C C:\gitrepos\myrmecai\agent-sdk add src/agent/workspace/WorkingSetTypes.ts src/agent/workspace/WorkingSetStore.ts src/agent/workspace/WorkingSetStore.test.ts
-git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): add working-set state store"
+git -C C:\gitrepos\myrmecai\agent-sdk commit -m "refactor(agent): simplify working-set store for one worker"
 ```
 
 ---
@@ -1324,4 +1458,5 @@ git -C C:\gitrepos\myrmecai\myrmec commit -m "docs: plan unified working-set rev
 - Type consistency: `WorkingSetStore`, `WorkingSetJournal`, `PendingEntry`, `WorkspaceProvider`, `sessionStateRoot`, `livePath`, `reviewMode`, `acceptLabel`, `settleResolvedEditors`, `applied`, and `undone` are used consistently.
 - Known implementation risk: `createSessionContext` must become async or `WorkingSetStore.init()` must be lazy; Task 8 explicitly chooses async and updates its single caller.
 - State-root resolution: the global constraint wins over the earlier Task 8 fallback. `createSessionContext` uses `opts.sessionStateRoot` or an OS-temp `myrmec-session-state` fallback, never a directory under `livePath`; `WorkingSetStore` enforces containment outside `livePath`.
+- v1 concurrency scope: exactly one active Agent worker per session. Task 2 intentionally uses a per-instance promise queue and persisted journal for restart/resume; no cross-worker OS lock, stale lock quarantine, or multi-process write arbitration is required.
 - Known v1 limitation: multi-root LOCAL returns an unwrapped CompositeBackend. This does not satisfy working-set tracking for multiple folders; Task 8 adds the explicit code comment that composite backends are intentionally not wrapped until per-root journals exist. Task 11 verifies the full suite with this limitation documented.
