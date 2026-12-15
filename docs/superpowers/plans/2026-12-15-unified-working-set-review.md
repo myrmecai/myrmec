@@ -613,8 +613,20 @@ Required helper signatures:
 ```ts
 function sha256(bytes: Buffer | null): string | null;
 function isBinaryBytes(bytes: Buffer | null): boolean;
-function normalizeRelative(filePath: string): string;
+function canonicalDelegatePath(livePath: string, filePath: string): { delegatePath: string; key: string; absolute: string };
 ```
+
+The wrapper must use one canonical target rule. For `FilesystemBackend({ rootDir: livePath, virtualMode: true })`, the delegate resolves a key as `path.resolve(livePath, key.startsWith("/") ? key.slice(1) : key)`. The wrapper must:
+
+1. Reject raw paths whose trimmed form differs, empty/root-only keys, Windows drive-relative/rooted forms, and traversal.
+2. Compute `delegatePath = path.resolve(livePath, virtualKey)` using the exact production rule.
+3. Compute `key = path.relative(livePath, delegatePath)` with `/` separators.
+4. Reject when `delegatePath` is outside `livePath` or `key` is empty.
+5. Pass `key` to `WorktreePathGuard`, `WorkingSetStore`, and `absolute()`.
+6. Pass the ORIGINAL `filePath` to the delegate only after proving that `delegatePath` is the exact target; otherwise reject. This prevents the wrapper from journaling one file while the delegate writes another.
+7. Reject equivalent-but-not-identical spellings (`./a.ts`, `//a.ts`, `dir//a.ts`) or canonicalize them to the same `key` before both staging and delegation. v1 should prefer rejection for all forms that would make the delegate target and canonical key differ from a simple `path.relative()` identity.
+
+`failedPaths` for `uploadFiles` must map failures by input index/identity, not by re-normalizing arbitrary `result.path` strings from the delegate.
 
 Required mutation algorithm:
 
@@ -676,7 +688,7 @@ private async afterMutation(staged: PendingEntry[], ok: boolean): Promise<void> 
 }
 ```
 
-For `write`, `edit`, and `delete`, call `beforeMutation([filePath])`, delegate, then `afterMutation(staged, result.error === undefined)`. For `uploadFiles`, call `beforeMutation(files.map(([p]) => p))`, delegate, and mark each result whose `error` is undefined as successful; discard staged baselines for failed entries.
+For `write`, `edit`, and `delete`, call `canonicalDelegatePath(livePath, filePath)` first, then `beforeMutation([canonical.key])`, delegate with the original path only when the canonical target was accepted, then `afterMutation(staged, result.error === undefined)`. For `uploadFiles`, canonicalize every input path first, call `beforeMutation(canonical.map(c => c.key))`, delegate, and map structured successes/failures by input index. Discard only freshly staged baselines for failed entries, preserving existing pending baselines.
 
 - [ ] **Step 4: Add `baselineBytes` helper to store**
 
