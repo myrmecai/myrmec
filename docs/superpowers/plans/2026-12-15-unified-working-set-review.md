@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - Work in place on the current branches; do not create worktrees.
-- Execute with Ollama-only subagents: implementer `ollama-models/glm-5.4:cloud` from Task 2 onward, reviewer `ollama-models/hy4:cloud`; no non-Ollama fallback.
+- Use Ollama-only provider models when subagents are used; no non-Ollama fallback. Human decision: execute all remaining tasks inline in the main session with no further subagent reviews.
 - Do not read, copy, log, or commit `.env` values.
 - Every new source file starts with the two-line SPDX header for its language.
 - Preserve unrelated pre-existing changes, especially in `myrmec-ee`.
@@ -100,7 +100,7 @@
 - Consumes: `HeadlessAgentSupervisorOptions`, `AgentConfig`.
 - Produces: `AgentConfig.sessionStateRoot?: string`; `HeadlessAgentSupervisorOptions.sessionStateRoot?: string`.
 
-- [ ] **Step 1: Write failing test for explicit session state root**
+- [x] **Step 1: Write failing test for explicit session state root**
 
 Add to `agent-sdk/src/host/HostSupervisor.refresh.test.ts`:
 
@@ -134,7 +134,7 @@ import type { AgentConfig } from "../agent/agentProtocol.js";
 
 The test uses the existing private `agentOptions.config()` thunk owned by `AbstractSupervisor`; no network call is made.
 
-- [ ] **Step 2: Run the failing test**
+- [x] **Step 2: Run the failing test**
 
 ```powershell
 Set-Location -LiteralPath 'C:\gitrepos\myrmecai\agent-sdk'
@@ -143,7 +143,7 @@ npm test -- src/host/HostSupervisor.refresh.test.ts
 
 Expected: FAIL/compile error because `sessionStateRoot` is not a valid option.
 
-- [ ] **Step 3: Add the config fields**
+- [x] **Step 3: Add the config fields**
 
 In `agent-sdk/src/agent/agentProtocol.ts`, add to `AgentConfig`:
 
@@ -170,7 +170,7 @@ Add to the `AgentConfig` returned by the thunk:
               : "/tmp/myrmec-session-state"),
 ```
 
-- [ ] **Step 4: Run the test**
+- [x] **Step 4: Run the test**
 
 ```powershell
 npm test -- src/host/HostSupervisor.refresh.test.ts
@@ -178,7 +178,7 @@ npm test -- src/host/HostSupervisor.refresh.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -204,7 +204,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): add session state 
   - `class WorkingSetStore { constructor(opts: { sessionId: string; sessionStateRoot: string; livePath: string; baseCommitSha?: string | null }); init(): Promise<void>; load(): Promise<WorkingSetJournal>; save(journal): Promise<void>; stageBaseline(relativePath, bytes|null): Promise<string | null>; discardBaseline(baselineFile): Promise<void>; readBaseline(entry): Promise<Buffer|null>; cleanup(): Promise<void>; paths: { root; shadowPath; journalPath }; }`
 - v1 scope: exactly one active Agent worker per session. No cross-worker OS lock, lock directory, stale lock quarantine, or multi-process write arbitration is required. A per-instance promise queue is sufficient because a restarted worker reloads the persisted journal before accepting writes.
 
-- [ ] **Step 1: Replace Task 2 with the simplified single-worker store**
+- [x] **Step 1: Replace Task 2 with the simplified single-worker store**
 
 The current Task 2 implementation in `agent-sdk/src/agent/workspace/WorkingSetStore.ts` and `WorkingSetStore.test.ts` has accumulated a cross-worker OS-lock design that is out of scope. Replace both files with the simple single-worker implementation below. Keep `WorkingSetTypes.ts` unchanged except for any shape needed by the code below.
 
@@ -299,7 +299,7 @@ describe("WorkingSetStore", () => {
 });
 ```
 
-- [ ] **Step 2: Run failing test**
+- [x] **Step 2: Run failing test**
 
 Before replacing the current implementation, add the three regression tests named below so RED is meaningful:
 - repeated `cleanup()` on an old handle does not delete state written by a fresh instance for the same session;
@@ -314,7 +314,7 @@ npm test -- src/agent/workspace/WorkingSetStore.test.ts
 
 Expected: RED for one or more of these three tests against the current implementation.
 
-- [ ] **Step 3: Implement types and store**
+- [x] **Step 3: Implement types and store**
 
 Create `agent-sdk/src/agent/workspace/WorkingSetTypes.ts`:
 
@@ -555,7 +555,7 @@ async function exists(file: string): Promise<boolean> {
 export type { WorkingSetJournal };
 ```
 
-- [ ] **Step 4: Run passing test**
+- [x] **Step 4: Run passing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkingSetStore.test.ts
@@ -563,7 +563,7 @@ npm test -- src/agent/workspace/WorkingSetStore.test.ts
 
 Expected: PASS, 12 tests. The four brief tests cover state outside `livePath`, absent baselines, inside-`livePath` rejection, and first-baseline preservation. Add eight focused tests covering synchronous cleanup close, queued-before-close rejection, invalid `baselineFile`, malformed journal, no cross-worker lock exports, repeated-cleanup idempotence/restart safety, livePath-inside-state-root rejection, and `casToken:null` rejection.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -584,7 +584,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "refactor(agent): simplify worki
 - Consumes: `BackendProtocolV2`, `FilesystemBackend`, `WorkingSetStore`, `WorktreePathGuard`.
 - Produces: `class WorkingSetFilesystemBackend implements BackendProtocolV2` with constructor `(opts: { backend: BackendProtocolV2; livePath: string; store: WorkingSetStore; guard?: WorktreePathGuard })`.
 
-- [ ] **Step 1: Write failing backend test**
+- [x] **Step 1: Write failing backend test**
 
 Create `agent-sdk/src/agent/workspace/WorkingSetFilesystemBackend.test.ts` with injected fake backend and real temp store. It must assert:
 
@@ -596,7 +596,7 @@ Create `agent-sdk/src/agent/workspace/WorkingSetFilesystemBackend.test.ts` with 
 
 Use `createHash("node:crypto")`, `mkdtemp`, `readFile`, `mkdir`, `writeFile`, `rm` and a fake backend object whose typed methods return `{ filesUpdate: null }`.
 
-- [ ] **Step 2: Run failing test**
+- [x] **Step 2: Run failing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkingSetFilesystemBackend.test.ts
@@ -604,7 +604,7 @@ npm test -- src/agent/workspace/WorkingSetFilesystemBackend.test.ts
 
 Expected: FAIL because `WorkingSetFilesystemBackend` does not exist.
 
-- [ ] **Step 3: Implement backend wrapper**
+- [x] **Step 3: Implement backend wrapper**
 
 Create `agent-sdk/src/agent/workspace/WorkingSetFilesystemBackend.ts` implementing the full `BackendProtocolV2` surface by delegating read/list/search methods to the wrapped backend and wrapping `write`, `edit`, `delete`, and `uploadFiles`.
 
@@ -690,7 +690,7 @@ private async afterMutation(staged: PendingEntry[], ok: boolean): Promise<void> 
 
 For `write`, `edit`, and `delete`, call `canonicalDelegatePath(livePath, filePath)` first, then `beforeMutation([canonical.key])`, delegate with the original path only when the canonical target was accepted, then `afterMutation(staged, result.error === undefined)`. For `uploadFiles`, canonicalize every input path first, call `beforeMutation(canonical.map(c => c.key))`, delegate, and map structured successes/failures by input index. Discard only freshly staged baselines for failed entries, preserving existing pending baselines.
 
-- [ ] **Step 4: Add `baselineBytes` helper to store**
+- [x] **Step 4: Add `baselineBytes` helper to store**
 
 Add this method to `WorkingSetStore` so backend tests can assert staged bytes directly:
 
@@ -700,7 +700,7 @@ Add this method to `WorkingSetStore` so backend tests can assert staged bytes di
   }
 ```
 
-- [ ] **Step 5: Run passing test**
+- [x] **Step 5: Run passing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkingSetFilesystemBackend.test.ts
@@ -708,7 +708,7 @@ npm test -- src/agent/workspace/WorkingSetFilesystemBackend.test.ts
 
 Expected: PASS, 5 tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -728,7 +728,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): snapshot working-s
 - Consumes: `WorktreeTreeReader.TreeSnapshot`, `WorktreePathGuard`, `WorkingSetJournal`.
 - Produces: `class FilesystemTreeReader { constructor(opts?: { readDir?: ...; stat?: ...; guard?: WorktreePathGuard }); readTree(opts: { repoPath: string; parent?: string; depth?: number; limit?: number; cursor?: string; journal?: WorkingSetJournal; baseCommitSha?: string | null }): Promise<TreeSnapshot>; }`.
 
-- [ ] **Step 1: Write failing tree reader test**
+- [x] **Step 1: Write failing tree reader test**
 
 Create `agent-sdk/src/agent/workspace/FilesystemTreeReader.test.ts` with a real temp directory containing `a.ts`, `src/b.ts`, `node_modules/x.ts`, `.git/config`, `link` symlink only when symlink creation succeeds. Assert:
 
@@ -739,7 +739,7 @@ Create `agent-sdk/src/agent/workspace/FilesystemTreeReader.test.ts` with a real 
 - absolute/`..` parent rejects;
 - optional `baseCommitSha` is echoed.
 
-- [ ] **Step 2: Run failing test**
+- [x] **Step 2: Run failing test**
 
 ```powershell
 npm test -- src/agent/workspace/FilesystemTreeReader.test.ts
@@ -747,7 +747,7 @@ npm test -- src/agent/workspace/FilesystemTreeReader.test.ts
 
 Expected: FAIL because `FilesystemTreeReader` does not exist.
 
-- [ ] **Step 3: Implement reader**
+- [x] **Step 3: Implement reader**
 
 Create `agent-sdk/src/agent/workspace/FilesystemTreeReader.ts`:
 
@@ -773,7 +773,7 @@ const blobHash = kind === "FILE" ? createHash("sha256").update(rel).digest("hex"
 
 `blobHash` is a deterministic placeholder for UI identity; it is not used by working-set review. Do not read file bytes in the tree reader. Return `supported: true`, `baseCommitSha: opts.baseCommitSha ?? null`, `parent`, `entries`, `truncated`, `cursor`, `totalEntries`.
 
-- [ ] **Step 4: Run passing test**
+- [x] **Step 4: Run passing test**
 
 ```powershell
 npm test -- src/agent/workspace/FilesystemTreeReader.test.ts
@@ -781,7 +781,7 @@ npm test -- src/agent/workspace/FilesystemTreeReader.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -801,7 +801,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): add filesystem wor
 - Consumes: `WorkingSetStore`, `WorktreePathGuard`, `ReviewCasToken`, `ReviewItem`, `ReviewFileSnapshot`, `ReviewListSnapshot`, `ReviewMutationResult`, `casTokenFor`, `ReviewStaleError`, `ReviewForbiddenError`.
 - Produces: `class WorkingSetReviewService { constructor(opts: { livePath: string; store: WorkingSetStore; guard?: WorktreePathGuard; maxBytes?: number }); list(): Promise<ReviewListSnapshot & { reviewMode: "working-set"; acceptLabel: "Keep" }>; file(relativePath): Promise<ReviewFileSnapshot>; keep(tokens): Promise<ReviewMutationResult>; undo(tokens): Promise<ReviewMutationResult>; }`.
 
-- [ ] **Step 1: Write failing review service test**
+- [x] **Step 1: Write failing review service test**
 
 Create `agent-sdk/src/agent/workspace/WorkingSetReviewService.test.ts` with real temp dirs:
 
@@ -813,7 +813,7 @@ Create `agent-sdk/src/agent/workspace/WorkingSetReviewService.test.ts` with real
 - assert stale token throws `ReviewStaleError` with `current`;
 - assert binary bytes produce `isBinary: true` and `diff: ""`.
 
-- [ ] **Step 2: Run failing test**
+- [x] **Step 2: Run failing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkingSetReviewService.test.ts
@@ -821,7 +821,7 @@ npm test -- src/agent/workspace/WorkingSetReviewService.test.ts
 
 Expected: FAIL because `WorkingSetReviewService` does not exist.
 
-- [ ] **Step 3: Implement service**
+- [x] **Step 3: Implement service**
 
 Create `agent-sdk/src/agent/workspace/WorkingSetReviewService.ts`:
 
@@ -856,7 +856,7 @@ Create `agent-sdk/src/agent/workspace/WorkingSetReviewService.ts`:
 5. for `undo`, reread live bytes, verify hash still equals `agentHash`, then atomically restore bytes with temp-file rename or `rm` when base is null;
 6. save journal and return `ReviewMutationResult`.
 
-- [ ] **Step 4: Run passing test**
+- [x] **Step 4: Run passing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkingSetReviewService.test.ts
@@ -864,7 +864,7 @@ npm test -- src/agent/workspace/WorkingSetReviewService.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -884,7 +884,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): review diffs from 
 - Consumes: `WorkingSetStore`, `WorkingSetReviewService`, `FilesystemTreeReader`, `WorktreeFileReader`, `WorkspaceContentUploader`, `buildFileContent`, `buildReviewContentBytes`, `ReviewCasToken`.
 - Produces: `class WorkspaceProvider { constructor(opts: { sessionId: string; livePath: string; store: WorkingSetStore; uploader?: WorkspaceContentUploader; reviewService?: WorkingSetReviewService; treeReader?: FilesystemTreeReader; fileReader?: WorktreeFileReader; baseCommitSha?: string | null }); init(): Promise<void>; tree(args): Promise<TreeSnapshot & { reviewMode; acceptLabel }>; file(path, requestId): Promise<WorkspaceContentDescriptor>; reviewList(): Promise<ReviewListSnapshot & { reviewMode; acceptLabel }>; reviewFile(path, requestId): Promise<WorkspaceContentDescriptor>; apply(tokens): Promise<ReviewMutationResult>; undo(tokens): Promise<ReviewMutationResult>; list(): Promise<ReviewListSnapshot>; cleanup(): Promise<void>; }`.
 
-- [ ] **Step 1: Write failing provider test**
+- [x] **Step 1: Write failing provider test**
 
 Create `agent-sdk/src/agent/workspace/WorkspaceProvider.test.ts` using a fake uploader:
 
@@ -914,7 +914,7 @@ Assert:
 - `undo()` calls `undo()`;
 - `list()` returns a `ReviewListSnapshot` for the commit gate.
 
-- [ ] **Step 2: Run failing test**
+- [x] **Step 2: Run failing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkspaceProvider.test.ts
@@ -922,7 +922,7 @@ npm test -- src/agent/workspace/WorkspaceProvider.test.ts
 
 Expected: FAIL because `WorkspaceProvider` does not exist.
 
-- [ ] **Step 3: Implement provider**
+- [x] **Step 3: Implement provider**
 
 Create `agent-sdk/src/agent/workspace/WorkspaceProvider.ts` with the interface above.
 
@@ -939,7 +939,7 @@ Implementation rules:
 - Throw `WORKSPACE_CONTENT_UNAVAILABLE` when uploader is missing for descriptor actions.
 - `cleanup()` calls `store.cleanup()`.
 
-- [ ] **Step 4: Run passing test**
+- [x] **Step 4: Run passing test**
 
 ```powershell
 npm test -- src/agent/workspace/WorkspaceProvider.test.ts
@@ -947,7 +947,7 @@ npm test -- src/agent/workspace/WorkspaceProvider.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -969,7 +969,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): add unified worksp
 - Consumes: `WorkspacePaths`, `WorkspaceChecker`.
 - Produces: `WorkspacePaths.livePath?: string`; `WorkspaceWorktreeManager.prepare(source, paths): Promise<string>` prepares one checkout at `paths.livePath`.
 
-- [ ] **Step 1: Write failing resolver tests**
+- [x] **Step 1: Write failing resolver tests**
 
 In `resolveWorkspace.test.ts`, replace the old two-worktree expectations with:
 
@@ -989,7 +989,7 @@ expect(r.repoPath).toBe(r.livePath);
 expect(r.checkout).toBe(false);
 ```
 
-- [ ] **Step 2: Run failing tests**
+- [x] **Step 2: Run failing tests**
 
 ```powershell
 npm test -- src/agent/workspace/resolveWorkspace.test.ts
@@ -997,7 +997,7 @@ npm test -- src/agent/workspace/resolveWorkspace.test.ts
 
 Expected: FAIL on `livePath`.
 
-- [ ] **Step 3: Refactor resolver**
+- [x] **Step 3: Refactor resolver**
 
 In `resolveWorkspace.ts`:
 
@@ -1021,7 +1021,7 @@ return {
 
 Remove `baseWorktreePath`, `agentWorktreePath` from active return values. Keep them in the interface as optional deprecated fields for compatibility.
 
-- [ ] **Step 4: Run resolver tests**
+- [x] **Step 4: Run resolver tests**
 
 ```powershell
 npm test -- src/agent/workspace/resolveWorkspace.test.ts
@@ -1029,7 +1029,7 @@ npm test -- src/agent/workspace/resolveWorkspace.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Write failing manager tests**
+- [x] **Step 5: Write failing manager tests**
 
 In `WorkspaceWorktreeManager.test.ts`, assert `prepare()`:
 
@@ -1040,7 +1040,7 @@ In `WorkspaceWorktreeManager.test.ts`, assert `prepare()`:
 
 Remove `resetAgentFromBase` tests because there is no paired agent worktree.
 
-- [ ] **Step 6: Run failing manager tests**
+- [x] **Step 6: Run failing manager tests**
 
 ```powershell
 npm test -- src/agent/workspace/WorkspaceWorktreeManager.test.ts
@@ -1048,7 +1048,7 @@ npm test -- src/agent/workspace/WorkspaceWorktreeManager.test.ts
 
 Expected: FAIL because `prepare()` still adds two worktrees.
 
-- [ ] **Step 7: Refactor manager**
+- [x] **Step 7: Refactor manager**
 
 Replace `prepare()` with one ordinary working-tree checkout. Do not use a bare `--git-dir`/`--work-tree` checkout; the resulting tree must be a normal `.git` repository at `livePath` so existing Git tools work unchanged.
 
@@ -1080,7 +1080,7 @@ async prepare(source: GitSource, paths: WorkspacePaths): Promise<string> {
 
 Delete `resetAgentFromBase`.
 
-- [ ] **Step 8: Run manager tests**
+- [x] **Step 8: Run manager tests**
 
 ```powershell
 npm test -- src/agent/workspace/WorkspaceWorktreeManager.test.ts
@@ -1088,7 +1088,7 @@ npm test -- src/agent/workspace/WorkspaceWorktreeManager.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -1112,7 +1112,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "refactor(agent): use one live g
 - Consumes: `WorkingSetStore`, `WorkingSetFilesystemBackend`, `WorkspaceProvider`, `AgentConfig.sessionStateRoot`, `WorkspacePaths.livePath`.
 - Produces: `SessionContext.workspaceProvider?: WorkspaceProvider`; `CreateSessionContextOptions.sessionStateRoot?: string`.
 
-- [ ] **Step 1: Write failing session context wiring tests**
+- [x] **Step 1: Write failing session context wiring tests**
 
 Extend the three `agent.workspace*` tests to assert that a LOCAL session:
 
@@ -1123,7 +1123,7 @@ Extend the three `agent.workspace*` tests to assert that a LOCAL session:
 
 Update test `SessionContext` paths to include `livePath` rather than paired worktree roots.
 
-- [ ] **Step 2: Run failing tests**
+- [x] **Step 2: Run failing tests**
 
 ```powershell
 npm test -- src/agent/agent.workspaceFile.test.ts src/agent/agent.workspaceReview.test.ts src/agent/agent.workspaceReviewDescriptor.test.ts
@@ -1131,7 +1131,7 @@ npm test -- src/agent/agent.workspaceFile.test.ts src/agent/agent.workspaceRevie
 
 Expected: FAIL because `SessionContext` has no `workspaceProvider` and `agent.ts` still requires paired worktrees.
 
-- [ ] **Step 3: Update backend factory**
+- [x] **Step 3: Update backend factory**
 
 In `agent-sdk/src/agent/runtime/backend.ts`, import `WorkingSetFilesystemBackend` and add a new function:
 
@@ -1162,7 +1162,7 @@ Multi-root LOCAL is outside v1. Add this concise code comment above the return:
 // backends are intentionally not wrapped until per-root journals exist.
 ```
 
-- [ ] **Step 4: Update `SessionContext`**
+- [x] **Step 4: Update `SessionContext`**
 
 Add to `SessionContext`:
 
@@ -1214,7 +1214,7 @@ Replace `WorktreeReviewService` construction with `workspaceProvider` for `gitTo
 
 Add `workspaceProvider` to the returned context.
 
-- [ ] **Step 5: Update `Agent.init`**
+- [x] **Step 5: Update `Agent.init`**
 
 In `agent.ts`:
 
@@ -1228,7 +1228,7 @@ In `agent.ts`:
 - preserve `ok:false` error payloads and `ReviewStaleError` details;
 - call `await this.context.workspaceProvider.cleanup()` in `onChannelClosed`.
 
-- [ ] **Step 6: Run passing session tests**
+- [x] **Step 6: Run passing session tests**
 
 ```powershell
 npm test -- src/agent/agent.workspaceFile.test.ts src/agent/agent.workspaceReview.test.ts src/agent/agent.workspaceReviewDescriptor.test.ts
@@ -1236,7 +1236,7 @@ npm test -- src/agent/agent.workspaceFile.test.ts src/agent/agent.workspaceRevie
 
 Expected: PASS.
 
-- [ ] **Step 7: Typecheck**
+- [x] **Step 7: Typecheck**
 
 ```powershell
 npm run typecheck
@@ -1244,7 +1244,7 @@ npm run typecheck
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -1264,7 +1264,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "feat(agent): wire unified works
 - Consumes: `WorkspaceProvider.list()` returning `ReviewListSnapshot`.
 - Produces: `GitToolsDeps.workspaceProvider: Pick<WorkspaceProvider, "list">`; commit message `"Keep or undo pending files first."`.
 
-- [ ] **Step 1: Write failing git tool test**
+- [x] **Step 1: Write failing git tool test**
 
 In `gitTools.test.ts`, change the mock dependency name from `reviewService` to `workspaceProvider` and assert:
 
@@ -1273,7 +1273,7 @@ expect(result).toContain("Keep or undo pending files first.");
 expect(workspaceProvider.list).toHaveBeenCalledOnce();
 ```
 
-- [ ] **Step 2: Run failing test**
+- [x] **Step 2: Run failing test**
 
 ```powershell
 npm test -- src/agent/tools/gitTools.test.ts
@@ -1281,7 +1281,7 @@ npm test -- src/agent/tools/gitTools.test.ts
 
 Expected: FAIL because `GitToolsDeps` still declares `reviewService`.
 
-- [ ] **Step 3: Update git tools**
+- [x] **Step 3: Update git tools**
 
 In `gitTools.ts`:
 
@@ -1295,7 +1295,7 @@ export interface GitToolsDeps {
 
 Replace `deps.reviewService.list()` with `deps.workspaceProvider.list()` and update the message to `"Keep or undo pending files first."`.
 
-- [ ] **Step 4: Run passing test**
+- [x] **Step 4: Run passing test**
 
 ```powershell
 npm test -- src/agent/tools/gitTools.test.ts
@@ -1303,7 +1303,7 @@ npm test -- src/agent/tools/gitTools.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\agent-sdk diff --check
@@ -1326,7 +1326,7 @@ git -C C:\gitrepos\myrmecai\agent-sdk commit -m "refactor(agent): gate commits o
 - Consumes: `TreeSnapshot`, `ReviewListSnapshot`, `ReviewMutationResult`.
 - Produces: optional `reviewMode?: "working-set" | "git-worktree"` and `acceptLabel?: "Keep" | "Apply"`; state fields `reviewMode: "working-set" | "git-worktree"` and `acceptLabel: "Keep" | "Apply"`.
 
-- [ ] **Step 1: Write failing MyWork tests**
+- [x] **Step 1: Write failing MyWork tests**
 
 In `workspacePaneState.test.ts`, add:
 
@@ -1348,7 +1348,7 @@ it("stores working-set review capability from tree and review frames", () => {
 
 Add reducer tests that `settleAppliedEditors(state, ["a.ts"])` and the undo-result equivalent both settle diff editors and reload plain editors/tree ancestors. Because `settleAppliedEditors` currently takes applied paths only, add a pure helper `settleResolvedEditors(state, paths)` and use it for both apply and undo results.
 
-- [ ] **Step 2: Run failing tests**
+- [x] **Step 2: Run failing tests**
 
 ```powershell
 Set-Location -LiteralPath 'C:\gitrepos\myrmecai\packages\mywork'
@@ -1357,7 +1357,7 @@ npx --no-install tsx --test src/hooks/workspacePaneState.test.ts
 
 Expected: FAIL because `reviewMode` and `settleResolvedEditors` do not exist.
 
-- [ ] **Step 3: Update types**
+- [x] **Step 3: Update types**
 
 In `client/types.ts`, add to `TreeSnapshot` and `ReviewListSnapshot`:
 
@@ -1366,7 +1366,7 @@ In `client/types.ts`, add to `TreeSnapshot` and `ReviewListSnapshot`:
   acceptLabel?: "Keep" | "Apply";
 ```
 
-- [ ] **Step 4: Update reducer state**
+- [x] **Step 4: Update reducer state**
 
 In `workspacePaneState.ts`:
 
@@ -1377,7 +1377,7 @@ In `workspacePaneState.ts`:
 - add `settleResolvedEditors(state, paths)` with the current `settleAppliedEditors` logic and make `settleAppliedEditors` delegate to it;
 - in `applyReviewFrame` for both apply and undo results, include `applied` and `undone` in the paths passed to follow-up refresh helpers.
 
-- [ ] **Step 5: Update `useWorkspacePane`**
+- [x] **Step 5: Update `useWorkspacePane`**
 
 In `handleFrame`, compute:
 
@@ -1390,7 +1390,7 @@ const resolvedPaths = [
 
 Use `resolvedPaths` for `settleResolvedEditors`, open plain editor reloads, `expandedTreeParentsForPaths`, and review refresh. Keep review refresh on both result frame types.
 
-- [ ] **Step 6: Update labels**
+- [x] **Step 6: Update labels**
 
 In `WorkspaceExplorer.tsx`, derive:
 
@@ -1400,7 +1400,7 @@ const acceptLabel = state.acceptLabel ?? "Apply";
 
 Replace visible strings `"Apply All"` and `` `Apply ${item.path}` `` with `` `${acceptLabel} All` `` and `` `${acceptLabel} ${item.path}` ``. Keep the underlying `applyReview` method name unchanged.
 
-- [ ] **Step 7: Run passing tests and typecheck**
+- [x] **Step 7: Run passing tests and typecheck**
 
 ```powershell
 npx --no-install tsx --test src/hooks/workspacePaneState.test.ts
@@ -1409,7 +1409,7 @@ npm run typecheck
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\packages diff --check
@@ -1432,7 +1432,7 @@ git -C C:\gitrepos\myrmecai\packages commit -m "feat(mywork): support working-se
 - Consumes: all prior tasks.
 - Produces: verified implementation and committed plan.
 
-- [ ] **Step 1: Run full Agent SDK suite**
+- [x] **Step 1: Run full Agent SDK suite**
 
 ```powershell
 Set-Location -LiteralPath 'C:\gitrepos\myrmecai\agent-sdk'
@@ -1441,7 +1441,7 @@ npm test
 
 Expected: PASS, 0 failures.
 
-- [ ] **Step 2: Run Agent SDK typecheck and build**
+- [x] **Step 2: Run Agent SDK typecheck and build**
 
 ```powershell
 npm run typecheck
@@ -1450,7 +1450,7 @@ npm run build
 
 Expected: both PASS.
 
-- [ ] **Step 3: Run focused MyWork tests**
+- [x] **Step 3: Run focused MyWork tests**
 
 ```powershell
 Set-Location -LiteralPath 'C:\gitrepos\myrmecai\packages\mywork'
@@ -1460,7 +1460,7 @@ npm run typecheck
 
 Expected: PASS.
 
-- [ ] **Step 4: Run Vite build**
+- [x] **Step 4: Run Vite build**
 
 ```powershell
 npx --no-install vite build
@@ -1468,7 +1468,7 @@ npx --no-install vite build
 
 Expected: PASS.
 
-- [ ] **Step 5: Run Java verification**
+- [x] **Step 5: Run Java verification**
 
 ```powershell
 Set-Location -LiteralPath 'C:\gitrepos\myrmecai\myrmec\control\engine'
@@ -1477,7 +1477,7 @@ mvn -pl engine-core clean test
 
 Expected: `BUILD SUCCESS`, `Tests run: ... Failures: 0, Errors: 0`.
 
-- [ ] **Step 6: Run whitespace check**
+- [x] **Step 6: Run whitespace check**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\myrmec diff --check
@@ -1487,7 +1487,7 @@ git -C C:\gitrepos\myrmecai\packages\mywork diff --check
 
 Expected: no output.
 
-- [ ] **Step 7: Commit the plan from `myrmec`**
+- [x] **Step 7: Commit the plan from `myrmec`**
 
 ```powershell
 git -C C:\gitrepos\myrmecai\myrmec add docs/superpowers/plans/2026-12-15-unified-working-set-review.md
