@@ -301,11 +301,18 @@ describe("WorkingSetStore", () => {
 
 - [ ] **Step 2: Run failing test**
 
+Before replacing the current implementation, add the three regression tests named below so RED is meaningful:
+- repeated `cleanup()` on an old handle does not delete state written by a fresh instance for the same session;
+- state root containing `livePath` is rejected;
+- `casToken: null` journal is rejected.
+
+Run:
+
 ```powershell
 npm test -- src/agent/workspace/WorkingSetStore.test.ts
 ```
 
-Expected: FAIL against the current over-engineered store or any missing simplified behavior.
+Expected: RED for one or more of these three tests against the current implementation.
 
 - [ ] **Step 3: Implement types and store**
 
@@ -363,10 +370,10 @@ export class WorkingSetStore {
     if (opts.sessionId.trim() === "") throw new Error("sessionId is required");
     const livePath = path.resolve(opts.livePath);
     const stateRoot = path.resolve(opts.sessionStateRoot);
-    assertOutside(stateRoot, livePath);
+    assertDisjoint(stateRoot, livePath);
     const segment = makeRootSegment(opts.sessionId);
     const root = path.join(stateRoot, "working-sets", segment);
-    assertOutside(root, livePath);
+    assertDisjoint(root, livePath);
     this.paths = {
       root,
       shadowPath: path.join(root, "base"),
@@ -479,10 +486,16 @@ export class WorkingSetStore {
   }
 }
 
-function assertOutside(candidate: string, livePath: string): void {
-  const rel = path.relative(livePath, path.resolve(candidate));
-  const inside = rel === "" || (!path.isAbsolute(rel) && !rel.split(path.sep).includes(".."));
-  if (inside) throw new Error(`Working-set state must be outside livePath: ${candidate}`);
+function assertDisjoint(candidate: string, livePath: string): void {
+  const a = path.resolve(candidate);
+  const b = path.resolve(livePath);
+  const rel = path.relative(a, b);
+  const liveInsideCandidate = rel === "" || (!path.isAbsolute(rel) && !rel.split(path.sep).includes(".."));
+  const candidateRel = path.relative(b, a);
+  const candidateInsideLive = candidateRel === "" || (!path.isAbsolute(candidateRel) && !candidateRel.split(path.sep).includes(".."));
+  if (liveInsideCandidate || candidateInsideLive) {
+    throw new Error(`Working-set state must be outside livePath: ${candidate}`);
+  }
 }
 
 function makeRootSegment(sessionId: string): string {
@@ -504,10 +517,13 @@ function validateJournal(value: unknown): WorkingSetJournal {
 function validateEntry(key: string, value: unknown): void {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`entry ${key} must be an object`);
   const entry = value as Record<string, unknown>;
-  const stringOrNull = ["path", "baseHash", "agentHash", "casToken", "baselineFile"] as const;
+  const stringOrNull = ["baseHash", "agentHash", "baselineFile"] as const;
   for (const field of stringOrNull) {
     const v = entry[field];
     if (v !== null && typeof v !== "string") throw new Error(`entry ${key}.${field} must be string or null`);
+  }
+  if (typeof entry.path !== "string" || typeof entry.casToken !== "string") {
+    throw new Error(`entry ${key}.path and entry ${key}.casToken must be strings`);
   }
   if (entry.path !== key) throw new Error(`entry ${key}.path must match key`);
   if (entry.baselineFile !== null && !HEX64_RE.test(entry.baselineFile as string)) throw new Error(`entry ${key}.baselineFile is invalid`);
@@ -535,7 +551,7 @@ export type { WorkingSetJournal };
 npm test -- src/agent/workspace/WorkingSetStore.test.ts
 ```
 
-Expected: PASS, 9 tests. The four brief tests cover state outside `livePath`, absent baselines, inside-`livePath` rejection, and first-baseline preservation. Add five focused tests covering synchronous cleanup close, queued-before-close rejection, invalid `baselineFile`, malformed journal, and no cross-worker lock exports.
+Expected: PASS, 12 tests. The four brief tests cover state outside `livePath`, absent baselines, inside-`livePath` rejection, and first-baseline preservation. Add eight focused tests covering synchronous cleanup close, queued-before-close rejection, invalid `baselineFile`, malformed journal, no cross-worker lock exports, repeated-cleanup idempotence/restart safety, livePath-inside-state-root rejection, and `casToken:null` rejection.
 
 - [ ] **Step 5: Commit**
 
