@@ -433,20 +433,20 @@ export class WorkingSetStore {
 
   async cleanup(): Promise<void> {
     if (this.closed) return;
+    this.closed = true;
     return this.enqueue(async () => {
-      this.closed = true;
       await rm(this.paths.root, { recursive: true, force: true });
-    });
+    }, { allowClosed: true });
   }
 
-  private async enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.closed) throw new Error("WorkingSetStore is closed");
+  private async enqueue<T>(fn: () => Promise<T>, opts: { allowClosed?: boolean } = {}): Promise<T> {
+    if (this.closed && opts.allowClosed !== true) throw new Error("WorkingSetStore is closed");
     const previous = this.queue;
     let release!: () => void;
     this.queue = new Promise<void>((resolve) => { release = resolve; });
     await previous.catch(() => undefined);
     try {
-      if (this.closed) throw new Error("WorkingSetStore is closed");
+      if (this.closed && opts.allowClosed !== true) throw new Error("WorkingSetStore is closed");
       return await fn();
     } finally {
       release();
