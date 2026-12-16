@@ -4,6 +4,8 @@ package ai.myrmec.engine.harness.runtime.execution;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -63,6 +65,7 @@ public class SessionExecution {
     @Column(name = "assignment_digest")
     private String assignmentDigest;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "state", nullable = false, length = 20)
     private State state;
 

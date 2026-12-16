@@ -4,6 +4,8 @@ package ai.myrmec.engine.inference.execution.interaction;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -66,6 +68,7 @@ public class ExecutionControlRequest {
     private String requestDigest;
 
     /** §22.7 disposition (see class javadoc); column varchar(30). */
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private InteractionControlStatus status;
 

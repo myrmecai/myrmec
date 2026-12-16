@@ -4,6 +4,8 @@ package ai.myrmec.engine.inference.execution.interaction;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -70,6 +72,7 @@ public class ExecutionCommandOutbox {
     @Column(name = "payload_digest", nullable = false, length = 64, updatable = false)
     private String payloadDigest;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 10)
     private OutboxStatus status;
 
