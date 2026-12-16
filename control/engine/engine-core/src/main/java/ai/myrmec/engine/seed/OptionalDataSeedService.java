@@ -24,6 +24,7 @@ import ai.myrmec.engine.harness.Harness;
 import ai.myrmec.engine.harness.HarnessAgentBinding;
 import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
 import ai.myrmec.engine.harness.HarnessRepository;
+import ai.myrmec.engine.harness.runtime.session.HarnessPolicySpecResolver;
 import ai.myrmec.engine.harness.runtime.session.HarnessWorkspaceSpecResolver;
 import ai.myrmec.engine.model.DeploymentType;
 import ai.myrmec.engine.model.HealthStatus;
@@ -128,6 +129,7 @@ public class OptionalDataSeedService {
     private final HarnessAgentBindingRepository harnessAgentBindingRepository;
     private final ai.myrmec.engine.harness.HarnessCommandPolicyService harnessCommandPolicyService;
     private final HarnessWorkspaceSpecResolver harnessWorkspaceSpecResolver;
+    private final HarnessPolicySpecResolver harnessPolicySpecResolver;
     private final SecretService secretService;
     private final SecretRepository secretRepository;
     private final ConnectionConfigService connectionConfigService;
@@ -150,7 +152,7 @@ public class OptionalDataSeedService {
         Map<String, UUID> teamIds = seedTeams(workspaceCredentialSecretId);
         seedAgentHost();
         seedAssistant(profileIds, teamIds);
-        reconcileAssistantWorkspaceSpecs(teamIds);
+        reconcileAssistantHarnessSpecs(teamIds);
         log.info("Optional test data seeded ({} provider(s))", providerCodes.size());
     }
 
@@ -206,6 +208,10 @@ public class OptionalDataSeedService {
                     harness.getId(), seed.workspaceSpec(), () -> false);
             harness.setWorkspaceSpec(seed.workspaceSpec());
         }
+        if (seed.policySpec() != null) {
+            harness.setPolicySpec(harnessPolicySpecResolver.resolve(
+                    harness.getId(), seed.policySpec()));
+        }
         harnessRepository.save(harness);
         log.info("Seeded harness for assistant version {}", harness.getId());
 
@@ -244,18 +250,13 @@ public class OptionalDataSeedService {
         }
     }
 
-    private void reconcileAssistantWorkspaceSpecs(Map<String, UUID> teamIds) {
+    private void reconcileAssistantHarnessSpecs(Map<String, UUID> teamIds) {
         for (AssistantSeed seed : loadAssistantSeeds()) {
-            if (seed.workspaceSpec() == null) {
-                continue;
-            }
             UUID teamId = teamIds.get(seed.assistant().team());
             if (teamId == null) {
                 throw new IllegalStateException(
                         "Assistant references unknown team '" + seed.assistant().team() + "'");
             }
-            harnessWorkspaceSpecResolver.resolve(
-                    teamId, seed.workspaceSpec(), () -> false);
             assistantRepository
                     .findByTeamIdAndNameIgnoreCaseAndArchivedAtIsNull(teamId, seed.assistant().name())
                     .map(Assistant::getCurrentVersionId)
@@ -267,11 +268,27 @@ public class OptionalDataSeedService {
                             created.setOwnerType("assistant");
                             return created;
                         });
-                        if (harness.getWorkspaceSpec() == null
-                                || harness.getWorkspaceSpec().isEmpty()) {
-                            harness.setWorkspaceSpec(seed.workspaceSpec());
+                        boolean changed = false;
+                        if (seed.workspaceSpec() != null) {
+                            harnessWorkspaceSpecResolver.resolve(
+                                    versionId, seed.workspaceSpec(), () -> false);
+                            if (harness.getWorkspaceSpec() == null
+                                    || harness.getWorkspaceSpec().isEmpty()) {
+                                harness.setWorkspaceSpec(seed.workspaceSpec());
+                                changed = true;
+                            }
+                        }
+                        if (seed.policySpec() != null) {
+                            Map<String, Object> policySpec = harnessPolicySpecResolver.resolve(
+                                    versionId, seed.policySpec());
+                            if (!policySpec.equals(harness.getPolicySpec())) {
+                                harness.setPolicySpec(policySpec);
+                                changed = true;
+                            }
+                        }
+                        if (changed) {
                             harnessRepository.save(harness);
-                            log.info("Reconciled workspace spec for seeded assistant '{}' harness {}",
+                            log.info("Reconciled harness specs for seeded assistant '{}' harness {}",
                                     seed.assistant().name(), versionId);
                         }
                     });

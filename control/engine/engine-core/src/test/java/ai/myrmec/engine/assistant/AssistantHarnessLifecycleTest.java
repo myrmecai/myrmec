@@ -41,13 +41,14 @@ class AssistantHarnessLifecycleTest {
     }
 
     @Test
-    void cloneHarnessCopiesWorkspaceSpecToTargetVersionId() {
+    void cloneHarnessCopiesWorkspaceAndPolicySpecsToTargetVersionId() {
         UUID sourceId = UUID.randomUUID();
         UUID targetId = UUID.randomUUID();
         Harness source = new Harness();
         source.setId(sourceId);
         source.setOwnerType("assistant");
         source.setWorkspaceSpec(Map.of("kind", "local"));
+        source.setPolicySpec(Map.of("budget", Map.of("maxIterations", 10000)));
         when(harnessRepository.findById(sourceId)).thenReturn(Optional.of(source));
         when(harnessRepository.save(any(Harness.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -57,6 +58,8 @@ class AssistantHarnessLifecycleTest {
         assertThat(target.getId()).isEqualTo(targetId);
         assertThat(target.getOwnerType()).isEqualTo("assistant");
         assertThat(target.getWorkspaceSpec()).containsEntry("kind", "local");
+        assertThat(target.getPolicySpec()).isEqualTo(
+                Map.of("budget", Map.of("maxIterations", 10000)));
     }
 
     @Test

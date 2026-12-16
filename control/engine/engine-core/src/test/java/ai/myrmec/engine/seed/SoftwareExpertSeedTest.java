@@ -150,9 +150,14 @@ class SoftwareExpertSeedTest {
         setField(service, "assistantRepository", assistantRepository);
         setField(service, "harnessWorkspaceSpecResolver",
                 new HarnessWorkspaceSpecResolver());
+        setField(service, "harnessPolicySpecResolver",
+                new ai.myrmec.engine.harness.runtime.session.HarnessPolicySpecResolver());
         when(assistantRepository.findByTeamIdAndNameIgnoreCaseAndArchivedAtIsNull(
                 teamIds.get("Fullstack Developer Team"), "Software Expert"))
                 .thenReturn(Optional.of(softwareExpertAssistant(softwareExpertVersionId)));
+        when(assistantRepository.findByTeamIdAndNameIgnoreCaseAndArchivedAtIsNull(
+                teamIds.get("Fullstack Developer Team"), "Fullstack Developer"))
+                .thenReturn(Optional.empty());
         when(harnessRepository.findById(softwareExpertVersionId)).thenReturn(Optional.of(harness));
         when(harnessRepository.save(any(Harness.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -160,6 +165,8 @@ class SoftwareExpertSeedTest {
         invokeReconcile(service, teamIds);
 
         assertThat(harness.getWorkspaceSpec()).containsExactly(Map.entry("kind", "local"));
+        assertThat(harness.getPolicySpec()).isEqualTo(
+                Map.of("budget", Map.of("maxIterations", 10000)));
         verify(harnessRepository).save(harness);
     }
 
@@ -174,7 +181,7 @@ class SoftwareExpertSeedTest {
     private void invokeReconcile(OptionalDataSeedService service, Map<String, UUID> teamIds) {
         try {
             Method method = OptionalDataSeedService.class.getDeclaredMethod(
-                    "reconcileAssistantWorkspaceSpecs", Map.class);
+                    "reconcileAssistantHarnessSpecs", Map.class);
             method.setAccessible(true);
             method.invoke(service, teamIds);
         } catch (ReflectiveOperationException e) {

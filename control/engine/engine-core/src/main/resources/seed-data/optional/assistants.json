@@ -9,7 +9,12 @@
       { "roleType": "PRIMARY",   "agentAlias": "primary",  "profileAlias": "primary",  "promptAddendum": null },
       { "roleType": "SUB_AGENT", "agentAlias": "coder",    "profileAlias": "coder",    "promptAddendum": null },
       { "roleType": "SUB_AGENT", "agentAlias": "reviewer", "profileAlias": "reviewer", "promptAddendum": null }
-    ]
+    ],
+    "policySpec": {
+      "budget": {
+        "maxIterations": 10000
+      }
+    }
   },
   {
     "assistant": {
@@ -24,6 +29,11 @@
     ],
     "workspaceSpec": {
       "kind": "local"
+    },
+    "policySpec": {
+      "budget": {
+        "maxIterations": 10000
+      }
     }
   }
 ]

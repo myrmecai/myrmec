@@ -55,10 +55,14 @@ public class HarnessService {
 
     @Transactional
     public Harness cloneHarness(UUID sourceHarnessId, UUID targetHarnessId, String ownerType) {
-        Map<String, Object> workspaceSpec = harnessRepository.findById(sourceHarnessId)
-                .map(Harness::getWorkspaceSpec)
-                .orElse(null);
-        return createHarness(targetHarnessId, ownerType, workspaceSpec);
+        Harness source = harnessRepository.findById(sourceHarnessId).orElse(null);
+        Harness target = createHarness(targetHarnessId, ownerType,
+                source == null ? null : source.getWorkspaceSpec());
+        if (source != null) {
+            target.setPolicySpec(source.getPolicySpec());
+            target = harnessRepository.save(target);
+        }
+        return target;
     }
 
     @Transactional

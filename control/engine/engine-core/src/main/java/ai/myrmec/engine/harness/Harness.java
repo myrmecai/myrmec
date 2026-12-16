@@ -30,4 +30,8 @@ public class Harness {
     @Convert(converter = JsonMapConverter.class)
     @Column(name = "workspace_spec_json", columnDefinition = "text")
     private Map<String, Object> workspaceSpec;
+
+    @Convert(converter = JsonMapConverter.class)
+    @Column(name = "policy_spec_json", columnDefinition = "text")
+    private Map<String, Object> policySpec;
 }

@@ -97,6 +97,7 @@ public class SessionContextAssembler {
     private final ai.myrmec.engine.harness.HarnessCommandPolicyService harnessCommandPolicyService;
     private final HarnessRepository harnessRepository;
     private final HarnessWorkspaceSpecResolver harnessWorkspaceSpecResolver;
+    private final HarnessPolicySpecResolver harnessPolicySpecResolver;
     private final ObjectMapper objectMapper;
     private final ai.myrmec.engine.node.NodeRegistryService nodeRegistryService;
 
@@ -387,9 +388,19 @@ public class SessionContextAssembler {
      * hold (the 3-field wire hold policy only for WORKFLOW sessions).
      */
     private SessionOpenPayload.Policy resolvePolicy(String serviceType, Ensemble ensemble, UUID harnessId) {
+        Integer maxIterations = policyMaxIterations > 0 ? policyMaxIterations : null;
+        Harness harness = harnessRepository.findById(harnessId).orElse(null);
+        if (harness != null && harness.getPolicySpec() != null && !harness.getPolicySpec().isEmpty()) {
+            Map<String, Object> policy = harnessPolicySpecResolver.resolve(harnessId, harness.getPolicySpec());
+            Object budget = policy == null ? null : policy.get("budget");
+            if (budget instanceof Map<?, ?> budgetMap
+                    && budgetMap.get("maxIterations") instanceof Number number) {
+                maxIterations = number.intValue();
+            }
+        }
         return new SessionOpenPayload.Policy(
                 new SessionOpenPayload.Policy.Budget(null, null, null,
-                        policyMaxIterations > 0 ? policyMaxIterations : null,
+                        maxIterations,
                         policyExecutionTimeoutSeconds > 0 ? policyExecutionTimeoutSeconds : null,
                         "FAIL"),
                 ensemble.commandTemplates(),

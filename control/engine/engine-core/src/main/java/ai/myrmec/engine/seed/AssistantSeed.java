@@ -13,7 +13,8 @@ import java.util.Map;
 public record AssistantSeed(
         AssistantIdentity assistant,
         List<AgentRole> agentRoles,
-        Map<String, Object> workspaceSpec) {
+        Map<String, Object> workspaceSpec,
+        Map<String, Object> policySpec) {
 
     /** Identity fields for the {@code assistants} row. */
     public record AssistantIdentity(
