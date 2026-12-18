@@ -985,45 +985,7 @@ public class ExecutionBridge {
     }
 
     private Map<String, Object> buildHistoryEnvelope(ConversationMessage msg) {
-        return buildHistoryEnvelope(msg, msg.getContent());
-    }
-
-    private Map<String, Object> buildHistoryEnvelope(ConversationMessage msg, String content) {
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("conversationId", msg.getConversationId().toString());
-        payload.put("messageId", msg.getId().toString());
-        payload.put("sequenceNo", msg.getSequenceNo());
-        payload.put("role", msg.getRole() == null ? null : msg.getRole().name());
-        payload.put("content", content);
-        if (msg.getAuthorUserId() != null) {
-            payload.put("authorUserId", msg.getAuthorUserId().toString());
-        }
-        if (msg.getAuthorAgentId() != null) {
-            payload.put("authorAgentId", msg.getAuthorAgentId().toString());
-        }
-        if (msg.getModelCode() != null) {
-            payload.put("modelCode", msg.getModelCode());
-        }
-        if (msg.getTokenCount() != null) {
-            payload.put("tokenCount", msg.getTokenCount());
-        }
-        if (msg.getPayloadJson() != null) {
-            payload.put("payloadJson", msg.getPayloadJson());
-        }
-        if (msg.getApprovalStatus() != null) {
-            payload.put("approvalStatus", msg.getApprovalStatus().name());
-        }
-        if (msg.getApproverId() != null) {
-            payload.put("approverId", msg.getApproverId().toString());
-        }
-        if (msg.getExpiresAt() != null) {
-            payload.put("expiresAt", msg.getExpiresAt().toString());
-        }
-        payload.put("pinned", msg.isPinned());
-        if (msg.getCreatedAt() != null) {
-            payload.put("createdAt", msg.getCreatedAt().toString());
-        }
-        return payload;
+        return projectionService.toFramePayload(msg);
     }
 
     private OrchestrationOutcomeService.OutcomeStatus toOutcomeStatus(SessionExecution.State state) {
