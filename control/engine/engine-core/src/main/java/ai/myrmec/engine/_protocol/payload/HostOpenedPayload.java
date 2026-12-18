@@ -54,6 +54,8 @@ public record HostOpenedPayload(
     /** section 6.3 negotiated stream limits. */
     public record StreamLimits(
             int maxFrameBytes,
+            int maxInlineContentBytes,
+            int previewMessageSize,
             int maxBufferedDeltaBytesPerSession,
             int maxUnacknowledgedEventBytesPerSession,
             int eventBackpressureTimeoutSeconds) {

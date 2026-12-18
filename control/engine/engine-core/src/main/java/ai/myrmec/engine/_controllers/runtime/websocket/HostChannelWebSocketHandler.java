@@ -91,6 +91,10 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 	private int eventReplayWindowSeconds;
 	@Value("${myrmec.host.stream.max-frame-bytes:65536}")
 	private int maxFrameBytes;
+	@Value("${myrmec.host.stream.max-inline-content-bytes:65536}")
+	private int maxInlineContentBytes;
+	@Value("${myrmec.host.stream.preview-message-size:1024}")
+	private int previewMessageSize;
 	@Value("${myrmec.host.stream.max-buffered-delta-bytes:262144}")
 	private int maxBufferedDeltaBytes;
 	@Value("${myrmec.host.stream.max-unacked-event-bytes:8388608}")
@@ -310,7 +314,8 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		send(session, HostProtocolEnvelope.reply(HostProtocol.HOST_OPENED, envelope.getMessageId(),
 				new HostOpenedPayload(instance.getId(), HostProtocol.SUPPORTED_VERSION, effective,
 						heartbeatIntervalSeconds, offerTimeoutSeconds, eventReplayWindowSeconds,
-						new HostOpenedPayload.StreamLimits(maxFrameBytes, maxBufferedDeltaBytes, maxUnackedEventBytes,
+						new HostOpenedPayload.StreamLimits(maxFrameBytes, maxInlineContentBytes, previewMessageSize,
+								maxBufferedDeltaBytes, maxUnackedEventBytes,
 								eventBackpressureTimeoutSeconds),
 						nodeRegistryService.getSelfNodeId(), pskBase64, pskKeyId,
 						new HostOpenedPayload.AcceptedCapabilities(sessionInteraction)),
