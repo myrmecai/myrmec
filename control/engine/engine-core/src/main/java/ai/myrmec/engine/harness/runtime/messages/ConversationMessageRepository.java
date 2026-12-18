@@ -14,6 +14,18 @@ public interface ConversationMessageRepository extends JpaRepository<Conversatio
 
     List<ConversationMessage> findByConversationIdOrderBySequenceNoAsc(UUID conversationId);
 
+    List<ConversationMessage> findByConversationIdAndRoleNotOrderBySequenceNoAsc(
+            UUID conversationId, ConversationMessage.Role role);
+
+    List<ConversationMessage> findByConversationIdAndRoleNotOrderBySequenceNoDesc(
+            UUID conversationId, ConversationMessage.Role role, Pageable pageable);
+
+    List<ConversationMessage> findByConversationIdAndRoleNotAndSequenceNoLessThanOrderBySequenceNoDesc(
+            UUID conversationId, ConversationMessage.Role role, long before, Pageable pageable);
+
+    List<ConversationMessage> findByConversationIdAndRoleNotAndSequenceNoGreaterThanOrderBySequenceNoAsc(
+            UUID conversationId, ConversationMessage.Role role, long sequenceNo);
+
     /**
      * Scrollback page (newest first). Returns the newest {@code limit}
      * messages of a conversation; the service reverses them to ascending
@@ -69,6 +81,9 @@ public interface ConversationMessageRepository extends JpaRepository<Conversatio
      * their {@code expiresAt} that need flipping to EXPIRED in a
      * dedicated transaction.
      */
+    void deleteByRoleAndCreatedAtBefore(
+            ConversationMessage.Role role, Instant cutoff);
+
     List<ConversationMessage> findByRoleAndApprovalStatusAndExpiresAtBefore(
             ConversationMessage.Role role,
             ConversationMessage.ApprovalStatus approvalStatus,

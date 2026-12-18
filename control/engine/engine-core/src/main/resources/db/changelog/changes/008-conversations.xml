@@ -127,6 +127,9 @@
                     references="agent_hosts(id)" />
             </column>
             <column name="content" type="text" />
+            <column name="content_size_bytes" type="bigint" defaultValueNumeric="0">
+                <constraints nullable="false" />
+            </column>
             <column name="model_code" type="varchar(50)" />
             <column name="token_count" type="integer" />
             <column name="tool_call_id" type="varchar(100)" />

@@ -4,15 +4,18 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.springframework.data.domain.Persistable;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -39,9 +42,9 @@ import java.util.UUID;
 @Getter
 @Setter
 @NoArgsConstructor
-public class ConversationMessage {
+public class ConversationMessage implements Persistable<UUID> {
 
-    public enum Role { USER, ASSISTANT, SYSTEM, TOOL, APPROVAL_REQUEST, APPROVAL_RESPONSE, CONTEXT_SUMMARY, INPUT_REQUEST, INPUT_RESPONSE }
+    public enum Role { USER, ASSISTANT, SYSTEM, TOOL, APPROVAL_REQUEST, APPROVAL_RESPONSE, CONTEXT_SUMMARY, INPUT_REQUEST, INPUT_RESPONSE, PENDING }
 
     /**
      * Lifecycle of an HITL approval row. Set only on rows whose
@@ -53,9 +56,11 @@ public class ConversationMessage {
     public enum Rating { UP, DOWN }
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
+
+    @Transient
+    private boolean newEntity = true;
 
     @Column(name = "conversation_id", nullable = false)
     private UUID conversationId;
@@ -86,6 +91,9 @@ public class ConversationMessage {
 
     @Column(name = "content", columnDefinition = "text")
     private String content;
+
+    @Column(name = "content_size_bytes", nullable = false)
+    private long contentSizeBytes;
 
     /** Informational — actual model usage rolls up via task_metrics. */
     @Column(name = "model_code", length = 50)
@@ -170,6 +178,30 @@ public class ConversationMessage {
 
     @PrePersist
     void onCreate() {
-        createdAt = Instant.now();
+        if (id == null) {
+            id = UUID.randomUUID();
+        }
+        if (contentSizeBytes == 0 && content != null) {
+            contentSizeBytes = content.getBytes(StandardCharsets.UTF_8).length;
+        }
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        this.newEntity = false;
+    }
+
+    @Override
+    public UUID getId() {
+        return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return newEntity;
     }
 }

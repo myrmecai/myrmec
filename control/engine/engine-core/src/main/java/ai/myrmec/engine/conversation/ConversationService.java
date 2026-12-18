@@ -1,11 +1,13 @@
 package ai.myrmec.engine.conversation;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -245,6 +247,8 @@ public class ConversationService {
         message.setSequenceNo(nextSequence);
         message.setRole(role);
         message.setContent(content);
+        message.setContentSizeBytes(content == null ? 0L
+                : content.getBytes(StandardCharsets.UTF_8).length);
         message.setAuthorUserId(authorUserId);
         message.setAuthorAgentId(authorAgentId);
         message = messageRepository.save(message);
@@ -268,6 +272,74 @@ public class ConversationService {
         conversation.setUpdatedAt(java.time.Instant.now());
         conversationRepository.save(conversation);
         return message;
+    }
+
+    /** Persist a hidden PENDING assistant row for an oversized completion. */
+    @Transactional
+    public ConversationMessage appendPendingAssistantMessage(
+            UUID messageId,
+            UUID conversationId,
+            UUID sessionId,
+            UUID agentId,
+            String content) {
+        Optional<ConversationMessage> existing = messageRepository.findById(messageId);
+        if (existing.isPresent()) {
+            ConversationMessage row = existing.get();
+            boolean sameTarget = conversationId.equals(row.getConversationId())
+                    && sessionId.equals(row.getSessionId())
+                    && Objects.equals(content, row.getContent());
+            if (!sameTarget) {
+                throw new BadRequestException("Large message id already exists with different content");
+            }
+            return row;
+        }
+
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation", conversationId));
+        long nextSequence = messageRepository
+                .findFirstByConversationIdOrderBySequenceNoDesc(conversationId)
+                .map(m -> m.getSequenceNo() + 1)
+                .orElse(0L);
+
+        ConversationMessage message = new ConversationMessage();
+        message.setId(messageId);
+        message.setConversationId(conversationId);
+        message.setSessionId(sessionId);
+        message.setSequenceNo(nextSequence);
+        message.setRole(ConversationMessage.Role.PENDING);
+        message.setContent(content);
+        message.setContentSizeBytes(content.getBytes(StandardCharsets.UTF_8).length);
+        message.setAuthorAgentId(agentId);
+        message.setPayloadJson("{\"kind\":\"PENDING_LARGE_MESSAGE\"}");
+        message = messageRepository.save(message);
+
+        conversation.setUpdatedAt(Instant.now());
+        conversationRepository.save(conversation);
+        return message;
+    }
+
+    /** Finalize a hidden PENDING assistant row into a visible ASSISTANT row. */
+    @Transactional
+    public ConversationMessage finalizePendingAssistantMessage(
+            UUID messageId,
+            UUID sessionId,
+            String modelCode,
+            Integer tokenCount) {
+        ConversationMessage message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message", messageId));
+        if (!sessionId.equals(message.getSessionId())) {
+            throw new BadRequestException("Large message belongs to another session");
+        }
+        if (message.getRole() == ConversationMessage.Role.ASSISTANT) {
+            return message;
+        }
+        if (message.getRole() != ConversationMessage.Role.PENDING) {
+            throw new BadRequestException("Message is not pending");
+        }
+        message.setRole(ConversationMessage.Role.ASSISTANT);
+        message.setModelCode(modelCode);
+        message.setTokenCount(tokenCount);
+        return messageRepository.save(message);
     }
 
     /**
@@ -298,6 +370,8 @@ public class ConversationService {
         message.setSequenceNo(nextSequence);
         message.setRole(ConversationMessage.Role.CONTEXT_SUMMARY);
         message.setContent(content);
+        message.setContentSizeBytes(content == null ? 0L
+                : content.getBytes(StandardCharsets.UTF_8).length);
         message.setAuthorAgentId(authorAgentId);
         message.setPayloadJson(payloadJson);
         message = messageRepository.save(message);
@@ -337,6 +411,8 @@ public class ConversationService {
         message.setSequenceNo(nextSequence);
         message.setRole(ConversationMessage.Role.SYSTEM);
         message.setContent(content);
+        message.setContentSizeBytes(content == null ? 0L
+                : content.getBytes(StandardCharsets.UTF_8).length);
         message.setPayloadJson(payloadJson);
         message = messageRepository.save(message);
 
@@ -373,6 +449,8 @@ public class ConversationService {
         message.setSequenceNo(nextSequence);
         message.setRole(ConversationMessage.Role.TOOL);
         message.setContent(content);
+        message.setContentSizeBytes(content == null ? 0L
+                : content.getBytes(StandardCharsets.UTF_8).length);
         message.setToolCallId(toolCallId);
         message.setPayloadJson(payloadJson);
         message = messageRepository.save(message);
@@ -411,7 +489,8 @@ public class ConversationService {
 
     @Transactional(readOnly = true)
     public List<ConversationMessage> listMessages(UUID conversationId) {
-        return messageRepository.findByConversationIdOrderBySequenceNoAsc(conversationId);
+        return messageRepository.findByConversationIdAndRoleNotOrderBySequenceNoAsc(
+                conversationId, ConversationMessage.Role.PENDING);
     }
 
     /**
@@ -428,9 +507,10 @@ public class ConversationService {
         }
         Pageable page = PageRequest.of(0, limit);
         List<ConversationMessage> desc = (before == null)
-                ? messageRepository.findByConversationIdOrderBySequenceNoDesc(conversationId, page)
-                : messageRepository.findByConversationIdAndSequenceNoLessThanOrderBySequenceNoDesc(
-                        conversationId, before, page);
+                ? messageRepository.findByConversationIdAndRoleNotOrderBySequenceNoDesc(
+                        conversationId, ConversationMessage.Role.PENDING, page)
+                : messageRepository.findByConversationIdAndRoleNotAndSequenceNoLessThanOrderBySequenceNoDesc(
+                        conversationId, ConversationMessage.Role.PENDING, before, page);
         List<ConversationMessage> asc = new ArrayList<>(desc);
         Collections.reverse(asc);
         return asc;
@@ -635,7 +715,9 @@ public class ConversationService {
     public String exportMarkdown(UUID conversationId, UUID actorUserId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", conversationId));
-        List<ConversationMessage> messages = messageRepository.findByConversationIdOrderBySequenceNoAsc(conversationId);
+        List<ConversationMessage> messages = messageRepository
+                .findByConversationIdAndRoleNotOrderBySequenceNoAsc(
+                        conversationId, ConversationMessage.Role.PENDING);
 
         String title = (conversation.getTitle() == null || conversation.getTitle().isBlank())
                 ? "Conversation"
@@ -853,6 +935,8 @@ public class ConversationService {
         message.setRole(ConversationMessage.Role.APPROVAL_REQUEST);
         message.setAuthorAgentId(requestingAgentId);
         message.setContent(content);
+        message.setContentSizeBytes(content == null ? 0L
+                : content.getBytes(StandardCharsets.UTF_8).length);
         message.setPayloadJson(payloadJson);
         message.setApprovalStatus(ConversationMessage.ApprovalStatus.PENDING);
         message.setExpiresAt(expiresAt);
@@ -932,6 +1016,8 @@ public class ConversationService {
         response.setRole(ConversationMessage.Role.APPROVAL_RESPONSE);
         response.setAuthorUserId(deciderUserId);
         response.setContent(comment);
+        response.setContentSizeBytes(comment == null ? 0L
+                : comment.getBytes(StandardCharsets.UTF_8).length);
         response.setParentMessageId(request.getId());
         response = messageRepository.save(response);
 
@@ -971,7 +1057,8 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public Optional<ConversationMessage> pendingInputRequest(UUID conversationId) {
         List<ConversationMessage> tail = messageRepository
-                .findByConversationIdOrderBySequenceNoDesc(conversationId,
+                .findByConversationIdAndRoleNotOrderBySequenceNoDesc(conversationId,
+                        ConversationMessage.Role.PENDING,
                         org.springframework.data.domain.PageRequest.of(0, 200));
         for (ConversationMessage m : tail) {
             if (m.isSuperseded()) {
@@ -1038,6 +1125,7 @@ public class ConversationService {
         message.setSequenceNo(nextSequence);
         message.setRole(ConversationMessage.Role.INPUT_REQUEST);
         message.setContent("");
+        message.setContentSizeBytes(0L);
         message.setPayloadJson(payloadJson);
         message.setApprovalStatus(ConversationMessage.ApprovalStatus.PENDING);
         message.setExpiresAt(expiresAt);
@@ -1104,6 +1192,7 @@ public class ConversationService {
         response.setRole(ConversationMessage.Role.INPUT_RESPONSE);
         response.setAuthorUserId(answererUserId);
         response.setContent(answerDisplay);
+        response.setContentSizeBytes(answerDisplay.getBytes(StandardCharsets.UTF_8).length);
         response.setParentMessageId(request.getId());
         // The card reads { display } from payloadJson (AskCard.parseAnswer).
         response.setPayloadJson("{\"display\":\"" + escapeJson(answerDisplay) + "\"}");

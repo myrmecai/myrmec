@@ -95,10 +95,12 @@ public class ExternalConversationService {
                                                   Long since) {
         requireOwnedConversation(principal, conversationId);
         if (since == null) {
-            return messageRepository.findByConversationIdOrderBySequenceNoAsc(conversationId);
+            return messageRepository.findByConversationIdAndRoleNotOrderBySequenceNoAsc(
+                    conversationId, ConversationMessage.Role.PENDING);
         }
         return messageRepository
-                .findByConversationIdAndSequenceNoGreaterThanOrderBySequenceNoAsc(conversationId, since);
+                .findByConversationIdAndRoleNotAndSequenceNoGreaterThanOrderBySequenceNoAsc(
+                        conversationId, ConversationMessage.Role.PENDING, since);
     }
 
     /** Close an owned conversation (idempotent): flips it to ARCHIVED. */
