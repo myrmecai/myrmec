@@ -18,6 +18,7 @@ import ai.myrmec.engine.assistant.AssistantVersionRepository;
 import ai.myrmec.engine.conversation.Conversation;
 import ai.myrmec.engine.conversation.ConversationRepository;
 import ai.myrmec.engine.conversation.ConversationService;
+import ai.myrmec.engine.conversation.MessageContentProjectionService;
 import ai.myrmec.engine.harness.HarnessAgentBindingRepository;
 import ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
@@ -75,7 +76,8 @@ class ExecutionBridgeLargeResultTest {
                 conversationRepository,
                 Mockito.mock(AgentProfileVersionRepository.class),
                 Mockito.mock(SessionRepository.class),
-                objectMapper);
+                objectMapper,
+                new MessageContentProjectionService(8, 4));
     }
 
     @Test
@@ -109,6 +111,8 @@ class ExecutionBridgeLargeResultTest {
         String json = ((ai.myrmec.engine.spi.transport.FramePayload.Raw) frame.getValue().payload()).serialized();
         assertTrue(json.contains("\"type\":\"" + MessageType.MESSAGE_COMPLETE + "\""));
         assertTrue(json.contains(messageId.toString()));
+        assertTrue(json.contains("\"contentMode\":\"descriptor\""));
+        assertTrue(json.contains("\"content\":\"xxxx\""));
         assertTrue(!json.contains(largeContent));
     }
 

@@ -26,6 +26,7 @@ import ai.myrmec.engine.agent.AgentProfileVersionRepository;
 import ai.myrmec.engine.conversation.Conversation;
 import ai.myrmec.engine.conversation.ConversationRepository;
 import ai.myrmec.engine.conversation.ConversationService;
+import ai.myrmec.engine.conversation.MessageContentProjectionService;
 import ai.myrmec.engine.harness.runtime.execution.SessionExecution;
 import ai.myrmec.engine.spi.transport.MessageTransport;
 import ai.myrmec.engine.spi.transport.UserFrame;
@@ -74,6 +75,7 @@ public class ExecutionBridge {
     private final AgentProfileVersionRepository agentProfileVersionRepository;
     private final ai.myrmec.engine.harness.runtime.session.SessionRepository sessionRepository;
     private final ObjectMapper objectMapper;
+    private final MessageContentProjectionService projectionService;
 
     /**
      * Conversation complete: mirror InboundInferenceHandler.handleConversationComplete.
@@ -99,10 +101,9 @@ public class ExecutionBridge {
         }
 
         try {
-            String broadcastContent = payload.result().isDescriptor() ? null : saved.getContent();
             String mcFrame = objectMapper.writeValueAsString(
                     WebSocketMessage.of(MessageType.MESSAGE_COMPLETE,
-                            buildHistoryEnvelope(saved, broadcastContent)));
+                            projectionService.toFramePayload(saved)));
             transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
             log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
                     conversationId, saved.getSequenceNo());

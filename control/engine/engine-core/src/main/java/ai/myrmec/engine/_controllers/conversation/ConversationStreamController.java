@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import ai.myrmec.engine._system.security.ConversationAccessEvaluator;
 import ai.myrmec.engine._system.security.JwtTokenProvider;
 import ai.myrmec.engine.conversation.ConversationService;
+import ai.myrmec.engine.conversation.MessageContentProjectionService;
 import ai.myrmec.engine.conversation.stream.SseConversationSubscriber;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.spi.transport.MessageTransport;
@@ -85,6 +86,7 @@ public class ConversationStreamController {
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
     private final ConversationAccessEvaluator conversationAccess;
+    private final MessageContentProjectionService projectionService;
 
     @GetMapping(value = "/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable UUID id,
@@ -179,32 +181,9 @@ public class ConversationStreamController {
     }
 
     private Map<String, Object> buildHistoryEnvelope(ConversationMessage msg) {
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("conversationId", msg.getConversationId().toString());
-        payload.put("messageId", msg.getId().toString());
-        payload.put("sequenceNo", msg.getSequenceNo());
-        payload.put("role", msg.getRole() == null ? null : msg.getRole().name());
-        payload.put("content", msg.getContent());
-        if (msg.getAuthorUserId() != null) {
-            payload.put("authorUserId", msg.getAuthorUserId().toString());
-        }
-        if (msg.getAuthorAgentId() != null) {
-            payload.put("authorAgentId", msg.getAuthorAgentId().toString());
-        }
-        if (msg.getModelCode() != null) {
-            payload.put("modelCode", msg.getModelCode());
-        }
-        if (msg.getTokenCount() != null) {
-            payload.put("tokenCount", msg.getTokenCount());
-        }
-        payload.put("pinned", msg.isPinned());
-        if (msg.getCreatedAt() != null) {
-            payload.put("createdAt", msg.getCreatedAt().toString());
-        }
-
         Map<String, Object> envelope = new HashMap<>();
         envelope.put("type", "history.message");
-        envelope.put("payload", payload);
+        envelope.put("payload", projectionService.toFramePayload(msg));
         return envelope;
     }
 

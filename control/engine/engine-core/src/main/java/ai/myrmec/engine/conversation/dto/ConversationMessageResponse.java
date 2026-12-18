@@ -27,7 +27,11 @@ public record ConversationMessageResponse(
         UUID feedbackBy,
         Instant feedbackAt,
         boolean superseded,
-        Instant createdAt
+        Instant createdAt,
+        String contentMode,
+        Long contentSizeBytes,
+        Boolean contentTruncated,
+        String contentUrl
 ) {
     public static ConversationMessageResponse from(ConversationMessage m) {
         return new ConversationMessageResponse(
@@ -52,7 +56,12 @@ public record ConversationMessageResponse(
                 m.getFeedbackBy(),
                 m.getFeedbackAt(),
                 m.isSuperseded(),
-                m.getCreatedAt()
+                m.getCreatedAt(),
+                "inline",
+                m.getContent() == null ? 0L
+                        : (long) m.getContent().getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+                false,
+                null
         );
     }
 }

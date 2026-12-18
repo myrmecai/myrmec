@@ -31,6 +31,8 @@ import ai.myrmec.engine.conversation.ApprovalDecisionDispatcher;
 import ai.myrmec.engine.conversation.Conversation;
 import ai.myrmec.engine.conversation.ConversationService;
 import ai.myrmec.engine.conversation.ConversationSummaryService;
+import ai.myrmec.engine.conversation.MessageContentProjectionService;
+import ai.myrmec.engine.conversation.MessageContentService;
 import ai.myrmec.engine.conversation.dispatch.ConversationTurnDispatcher;
 import ai.myrmec.engine.conversation.dto.ApprovalDecisionRequest;
 import ai.myrmec.engine.conversation.dto.ConversationBudgetResponse;
@@ -39,6 +41,7 @@ import ai.myrmec.engine.conversation.dto.ConversationMessageResponse;
 import ai.myrmec.engine.conversation.dto.ConversationResponse;
 import ai.myrmec.engine.conversation.dto.CreateConversationRequest;
 import ai.myrmec.engine.conversation.dto.InputAnswerRequest;
+import ai.myrmec.engine.conversation.dto.MessageContentResponse;
 import ai.myrmec.engine.conversation.dto.MessageFeedbackRequest;
 import ai.myrmec.engine.conversation.dto.PinMessageRequest;
 import ai.myrmec.engine.conversation.dto.PostUserMessageRequest;
@@ -88,6 +91,8 @@ public class ConversationController {
     private final ObjectMapper objectMapper;
     private final HarnessRunContextService harnessRunContextService;
     private final UserMessageDispatcher userMessageDispatcher;
+    private final MessageContentProjectionService projectionService;
+    private final MessageContentService messageContentService;
     
     @PostMapping
     @Operation(summary = "Create a new conversation from an assistant")
@@ -210,9 +215,18 @@ public class ConversationController {
                 : conversationService.listMessages(
                         id, Math.min(Math.max(limit, 1), MAX_MESSAGE_PAGE_SIZE), before);
         List<ConversationMessageResponse> body = rows.stream()
-                .map(ConversationMessageResponse::from)
+                .map(projectionService::toResponse)
                 .toList();
         return ResponseEntity.ok(body);
+    }
+
+    @GetMapping("/{id}/messages/{messageId}/content")
+    @Operation(summary = "Fetch full content for a large message descriptor")
+    @PreAuthorize("@conversationAccess.canView(#id, authentication)")
+    public ResponseEntity<MessageContentResponse> messageContent(
+            @PathVariable UUID id,
+            @PathVariable UUID messageId) {
+        return ResponseEntity.ok(messageContentService.getContent(id, messageId));
     }
 
     @GetMapping("/{id}/events")
