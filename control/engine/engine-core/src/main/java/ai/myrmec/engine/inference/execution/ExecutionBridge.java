@@ -80,35 +80,16 @@ public class ExecutionBridge {
      * Secret scan → persist ASSISTANT row → quota recording → enriched message.complete broadcast.
      */
     @Transactional
-    public void onConversationComplete(UUID conversationId, UUID teamId, UUID agentId,
+    public void onConversationComplete(UUID sessionId, UUID conversationId, UUID teamId, UUID agentId,
                                        ExecutionCompletePayload payload) {
         if (payload == null || payload.result() == null) {
             return;
         }
-        String text = payload.result().content();
-        if (text == null || text.isBlank()) {
+        ConversationMessage saved = payload.result().isDescriptor()
+                ? finalizeDescriptorResult(sessionId, conversationId, payload)
+                : persistInlineResult(conversationId, agentId, payload);
+        if (saved == null) {
             return;
-        }
-
-        SecretLeakService.Result scan = secretLeakService.inspectOutbound(text, conversationId, null);
-        if (scan.isBlocked()) {
-            log.warn("BLOCKED execution.complete (conversation {}) — secret leak detected", conversationId);
-            return;
-        }
-        String safeText = scan.getText();
-
-        ConversationMessage saved = null;
-        try {
-            saved = conversationService.appendMessage(
-                    conversationId, ConversationMessage.Role.ASSISTANT, safeText, null, agentId);
-        } catch (Exception e) {
-            log.error("Failed to persist assistant message for conv {}: {}", conversationId, e.getMessage(), e);
-        }
-
-        if (saved != null && payload.usage() != null && payload.usage().modelId() != null) {
-            saved.setModelCode(payload.usage().modelId());
-            saved.setTokenCount(intTokenCount(payload.usage().outputTokens())
-                    + intTokenCount(payload.usage().inputTokens()));
         }
 
         Long totalTokens = payload.usage() == null ? null
@@ -117,17 +98,71 @@ public class ExecutionBridge {
             recordTokenConsumption(conversationId, teamId, totalTokens);
         }
 
-        if (saved != null) {
-            try {
-                String mcFrame = objectMapper.writeValueAsString(
-                        WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(saved)));
-                transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
-                log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
-                        conversationId, saved.getSequenceNo());
-            } catch (Exception ex) {
-                log.warn("Failed to build message.complete bridge for conv {}: {}", conversationId, ex.getMessage());
-            }
+        try {
+            String broadcastContent = payload.result().isDescriptor() ? null : saved.getContent();
+            String mcFrame = objectMapper.writeValueAsString(
+                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE,
+                            buildHistoryEnvelope(saved, broadcastContent)));
+            transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
+            log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
+                    conversationId, saved.getSequenceNo());
+        } catch (Exception ex) {
+            log.warn("Failed to build message.complete bridge for conv {}: {}", conversationId, ex.getMessage());
         }
+    }
+
+    private ConversationMessage finalizeDescriptorResult(UUID sessionId, UUID conversationId,
+                                                           ExecutionCompletePayload payload) {
+        UUID messageId = payload.result().messageId();
+        if (messageId == null || sessionId == null) {
+            log.warn("Discarding descriptor execution.complete — missing messageId or sessionId");
+            return null;
+        }
+        try {
+            ConversationMessage saved = conversationService.finalizePendingAssistantMessage(
+                    messageId,
+                    sessionId,
+                    payload.usage() == null ? null : payload.usage().modelId(),
+                    intTokenCount(payload.usage() == null ? null : payload.usage().outputTokens())
+                            + intTokenCount(payload.usage() == null ? null : payload.usage().inputTokens()));
+            if (saved == null || !conversationId.equals(saved.getConversationId())) {
+                log.warn("Discarding descriptor execution.complete — message {} belongs to another conversation",
+                        messageId);
+                return null;
+            }
+            return saved;
+        } catch (Exception e) {
+            log.error("Failed to finalize pending assistant message {} for session {}: {}",
+                    messageId, sessionId, e.getMessage(), e);
+            return null;
+        }
+    }
+
+    private ConversationMessage persistInlineResult(UUID conversationId, UUID agentId,
+                                                     ExecutionCompletePayload payload) {
+        String text = payload.result().content();
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        SecretLeakService.Result scan = secretLeakService.inspectOutbound(text, conversationId, null);
+        if (scan.isBlocked()) {
+            log.warn("BLOCKED execution.complete (conversation {}) — secret leak detected", conversationId);
+            return null;
+        }
+        ConversationMessage saved;
+        try {
+            saved = conversationService.appendMessage(
+                    conversationId, ConversationMessage.Role.ASSISTANT, scan.getText(), null, agentId);
+        } catch (Exception e) {
+            log.error("Failed to persist assistant message for conv {}: {}", conversationId, e.getMessage(), e);
+            return null;
+        }
+        if (payload.usage() != null && payload.usage().modelId() != null) {
+            saved.setModelCode(payload.usage().modelId());
+            saved.setTokenCount(intTokenCount(payload.usage().outputTokens())
+                    + intTokenCount(payload.usage().inputTokens()));
+        }
+        return saved;
     }
 
     /**
@@ -949,12 +984,16 @@ public class ExecutionBridge {
     }
 
     private Map<String, Object> buildHistoryEnvelope(ConversationMessage msg) {
+        return buildHistoryEnvelope(msg, msg.getContent());
+    }
+
+    private Map<String, Object> buildHistoryEnvelope(ConversationMessage msg, String content) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("conversationId", msg.getConversationId().toString());
         payload.put("messageId", msg.getId().toString());
         payload.put("sequenceNo", msg.getSequenceNo());
         payload.put("role", msg.getRole() == null ? null : msg.getRole().name());
-        payload.put("content", msg.getContent());
+        payload.put("content", content);
         if (msg.getAuthorUserId() != null) {
             payload.put("authorUserId", msg.getAuthorUserId().toString());
         }

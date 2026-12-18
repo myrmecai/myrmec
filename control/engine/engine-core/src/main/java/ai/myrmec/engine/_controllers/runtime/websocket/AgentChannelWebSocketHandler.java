@@ -723,7 +723,8 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 				case COMPLETED -> {
 					ExecutionCompletePayload complete = objectMapper.convertValue(payloadNode,
 							ExecutionCompletePayload.class);
-					executionBridge.onConversationComplete(conversationId, teamId, agentId, complete);
+					executionBridge.onConversationComplete(
+							sess.getId(), conversationId, teamId, agentId, complete);
 				}
 				case PAUSED -> {
 					ExecutionPausedPayload paused = objectMapper.convertValue(payloadNode,
