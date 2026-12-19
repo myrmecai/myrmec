@@ -48,6 +48,7 @@ import ai.myrmec.engine.spi.transport.HostFrame;
 import ai.myrmec.engine.websocket.ChannelConnectionRegistry;
 import ai.myrmec.engine.websocket.ChannelTokenService;
 import ai.myrmec.engine.workflow.ConversationEventIngestionService;
+import ai.myrmec.engine.workflow.ExecutionEventDurability;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -520,11 +521,18 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 			}
 			ExecutionEventPayload payload = new ExecutionEventPayload(null, eventId,
 					wirePayload.eventType(), wirePayload.occurredAt(), wirePayload.data());
-			conversationEventIngestionService.ingest(sess, payload);
-			// #22: forward the frame to SSE viewers (passthrough) and
-			// persist TOOL rows / track context tokens, mirroring the mock.
+			boolean ephemeral = ExecutionEventDurability.isEphemeral(payload.eventType());
+			if (!ephemeral) {
+				conversationEventIngestionService.ingest(sess, payload);
+				// #22: forward the frame to SSE viewers (passthrough) and
+				// persist TOOL rows / track context tokens, mirroring the mock.
+				executionBridge.onConversationEvent(sess.getId(), payload);
+				acknowledge(session, envelope.getMessageId(), sess.getId(), sequence);
+				return;
+			}
+			// Ephemeral presentation events are best-effort, broadcast-only,
+			// and fire-and-forget: no durable storage and no protocol.ack.
 			executionBridge.onConversationEvent(sess.getId(), payload);
-			acknowledge(session, envelope.getMessageId(), sess.getId(), sequence);
 		} catch (Exception e) {
 			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
 					"execution.event payload invalid: " + e.getMessage(), false, "EXECUTION", null);

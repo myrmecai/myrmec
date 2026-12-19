@@ -109,6 +109,10 @@ public class ConversationEventIngestionService {
         if (payload == null || payload.eventId() == null) {
             throw new IllegalArgumentException("execution.event requires an eventId");
         }
+        if (ExecutionEventDurability.isEphemeral(payload.eventType())) {
+            throw new IllegalArgumentException(
+                    "Ephemeral event must not be persisted: " + payload.eventType());
+        }
         return doIngest(session, payload);
     }
 
