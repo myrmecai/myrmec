@@ -2,6 +2,7 @@
 // Copyright 2026 The Myrmec Authors
 package ai.myrmec.checkpoint.web;
 
+import ai.myrmec.checkpoint.observability.CheckpointMetrics;
 import ai.myrmec.checkpoint.security.HostJwtVerifier;
 import ai.myrmec.checkpoint.service.CheckpointService;
 import ai.myrmec.checkpoint.validation.CheckpointRequestValidator;
@@ -53,12 +54,15 @@ public class AgentCheckpointController {
 			@RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false)
 					String contentType,
 			@RequestBody byte[] body) {
-		gate(authorization, wireVersion);
-		requireProtobufContentType(contentType);
-		CheckpointWireV2Codec.PutCheckpointRequest request =
-				CheckpointWireV2Codec.decodePutCheckpoint(body);
-		return protobuf(CheckpointWireV2Codec.encodePutCheckpointResponse(
-				service.put(request)));
+		return CheckpointMetrics.observe(CheckpointMetrics.Operation.PUT,
+				body.length, () -> {
+			gate(authorization, wireVersion);
+			requireProtobufContentType(contentType);
+			CheckpointWireV2Codec.PutCheckpointRequest request =
+					CheckpointWireV2Codec.decodePutCheckpoint(body);
+			return protobuf(CheckpointWireV2Codec.encodePutCheckpointResponse(
+					service.put(request)));
+		});
 	}
 
 	@PutMapping(value = { "/checkpoint-writes", "/checkpoint-writes/" },
@@ -70,10 +74,13 @@ public class AgentCheckpointController {
 			@RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false)
 					String contentType,
 			@RequestBody byte[] body) {
-		gate(authorization, wireVersion);
-		requireProtobufContentType(contentType);
-		service.putWrites(CheckpointWireV2Codec.decodePutWrites(body));
-		return protobuf(CheckpointWireV2Codec.encodeOk());
+		return CheckpointMetrics.observe(CheckpointMetrics.Operation.PUT_WRITES,
+				body.length, () -> {
+			gate(authorization, wireVersion);
+			requireProtobufContentType(contentType);
+			service.putWrites(CheckpointWireV2Codec.decodePutWrites(body));
+			return protobuf(CheckpointWireV2Codec.encodeOk());
+		});
 	}
 
 	@GetMapping(value = { "/checkpoints", "/checkpoints/" },
@@ -88,10 +95,13 @@ public class AgentCheckpointController {
 			@RequestParam(value = "beforeCheckpointId", required = false)
 					String beforeCheckpointId,
 			@RequestParam(value = "filter", required = false) String filter) {
-		gate(authorization, wireVersion);
-		List<CheckpointWireV2Codec.CheckpointTuple> items = service.list(
-				threadId, checkpointNs, limit, beforeCheckpointId, filter);
-		return protobuf(CheckpointWireV2Codec.encodeList(items));
+		return CheckpointMetrics.observe(CheckpointMetrics.Operation.LIST, 0L,
+				() -> {
+			gate(authorization, wireVersion);
+			List<CheckpointWireV2Codec.CheckpointTuple> items = service.list(
+					threadId, checkpointNs, limit, beforeCheckpointId, filter);
+			return protobuf(CheckpointWireV2Codec.encodeList(items));
+		});
 	}
 
 	@GetMapping(value = {
@@ -106,10 +116,13 @@ public class AgentCheckpointController {
 					required = false) String wireVersion,
 			@PathVariable String threadId, @PathVariable String checkpointNs,
 			@PathVariable(required = false) String checkpointId) {
-		gate(authorization, wireVersion);
-		return protobuf(CheckpointWireV2Codec.encodeGetTuple(service.getTuple(
-				decodePathSegment(threadId), decodePathSegment(checkpointNs),
-				decodePathSegment(checkpointId))));
+		return CheckpointMetrics.observe(CheckpointMetrics.Operation.GET_TUPLE, 0L,
+				() -> {
+			gate(authorization, wireVersion);
+			return protobuf(CheckpointWireV2Codec.encodeGetTuple(service.getTuple(
+					decodePathSegment(threadId), decodePathSegment(checkpointNs),
+					decodePathSegment(checkpointId))));
+		});
 	}
 
 	@GetMapping(value = { "/checkpoints/{threadId}", "/checkpoints/{threadId}/" },
@@ -119,9 +132,12 @@ public class AgentCheckpointController {
 			@RequestHeader(value = CheckpointWireV2Codec.WIRE_VERSION_HEADER,
 					required = false) String wireVersion,
 			@PathVariable String threadId) {
-		gate(authorization, wireVersion);
-		return protobuf(CheckpointWireV2Codec.encodeGetTuple(service.getTuple(
-				decodePathSegment(threadId), "", null)));
+		return CheckpointMetrics.observe(CheckpointMetrics.Operation.GET_TUPLE, 0L,
+				() -> {
+			gate(authorization, wireVersion);
+			return protobuf(CheckpointWireV2Codec.encodeGetTuple(service.getTuple(
+					decodePathSegment(threadId), "", null)));
+		});
 	}
 
 	@DeleteMapping(value = { "/checkpoints/{threadId}", "/checkpoints/{threadId}/" },
@@ -131,9 +147,12 @@ public class AgentCheckpointController {
 			@RequestHeader(value = CheckpointWireV2Codec.WIRE_VERSION_HEADER,
 					required = false) String wireVersion,
 			@PathVariable String threadId) {
-		gate(authorization, wireVersion);
-		service.deleteThread(decodePathSegment(threadId));
-		return protobuf(CheckpointWireV2Codec.encodeOk());
+		return CheckpointMetrics.observe(CheckpointMetrics.Operation.DELETE_THREAD,
+				0L, () -> {
+			gate(authorization, wireVersion);
+			service.deleteThread(decodePathSegment(threadId));
+			return protobuf(CheckpointWireV2Codec.encodeOk());
+		});
 	}
 
 	private void gate(String authorization, String wireVersion) {

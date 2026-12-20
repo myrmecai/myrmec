@@ -380,4 +380,23 @@ class AgentCheckpointControllerTest {
 		assertThat(reader.varint()).isEqualTo(1);
 		assertThat(reader.finished()).isTrue();
 	}
+
+	@Test
+	void recordsLowCardinalityMetricsForSuccessAndClientErrors() throws Exception {
+		ai.myrmec.checkpoint.observability.CheckpointMetrics.reset();
+		mvc.perform(put("/api/v1/agent/checkpoints")
+					.header("Authorization", auth()).header(HEADER, "2")
+					.contentType(PROTOBUF).content(putBody("thread-1", "ns/part", "cp-1")))
+				.andExpect(status().isOk());
+		mvc.perform(get("/api/v1/agent/checkpoints/thread-1/ns%2Fpart/missing")
+					.header("Authorization", auth()).header(HEADER, "2"))
+				.andExpect(status().isNotFound());
+
+		ai.myrmec.checkpoint.observability.CheckpointMetrics.Snapshot metrics =
+				ai.myrmec.checkpoint.observability.CheckpointMetrics.snapshot();
+		assertThat(metrics.count("put", "2xx")).isEqualTo(1);
+		assertThat(metrics.count("getTuple", "4xx")).isEqualTo(1);
+		assertThat(metrics.totalOperations()).isEqualTo(2);
+		assertThat(metrics.totalBytes()).isPositive();
+	}
 }
