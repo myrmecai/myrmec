@@ -17,7 +17,9 @@ import org.springframework.context.ApplicationContext; @SpringBootTest(         
                 .load(org.springframework.boot.autoconfigure.AutoConfiguration.class,
                         getClass().getClassLoader()).getCandidates())
                 .contains(CheckpointAutoConfiguration.class.getName());
-        assertThat(context.getBean(AgentCheckpointController.class)).isNotNull();         assertThat(context.getBean("checkpointLiquibase"))
+        assertThat(context.getBean(AgentCheckpointController.class)).isNotNull();
+        assertThat(context.getBean(ai.myrmec.checkpoint.service.CheckpointService.class)).isNotNull();
+        assertThat(context.getBean(ai.myrmec.checkpoint.security.HostJwtVerifier.class)).isNotNull();         assertThat(context.getBean("checkpointLiquibase"))
                 .isInstanceOf(SpringLiquibase.class);         assertThat(context.getEnvironment().getProperty(
                 "spring.liquibase.enabled")).isEqualTo("false");         assertThat(context.getEnvironment().getProperty(
                 "server.port", Integer.class)).isEqualTo(9091);     } }

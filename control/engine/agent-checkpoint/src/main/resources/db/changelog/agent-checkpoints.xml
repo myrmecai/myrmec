@@ -1,60 +1,144 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright 2026 The Myrmec Authors -->
-<databaseChangeLog         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
-    <changeSet id="20261220-01-agent-checkpoints" author="myrmec">         <preConditions onFail="MARK_RAN">             <not>
-                <tableExists tableName="agent_checkpoints" />             </not>         </preConditions>
-        <createTable tableName="agent_checkpoints">             <column name="owner_host_id" type="uuid">
-                <constraints primaryKey="true" nullable="false" />             </column>
-            <column name="thread_id" type="varchar(255)">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="checkpoint_ns" type="varchar(255)">
-                <constraints primaryKey="true" nullable="false" />             </column>
-            <column name="checkpoint_id" type="varchar(255)">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="parent_checkpoint_id" type="varchar(255)" />
-            <column name="checkpoint_type" type="varchar(64)">                 <constraints nullable="false" />             </column>
-            <column name="checkpoint_blob" type="text">                 <constraints nullable="false" />             </column>
-            <column name="metadata_type" type="varchar(64)">                 <constraints nullable="false" />             </column>
-            <column name="metadata_blob" type="text">                 <constraints nullable="false" />             </column>
-            <column name="config_json" type="text">                 <constraints nullable="false" />             </column>
-            <column name="new_versions_json" type="text">                 <constraints nullable="false" />             </column>
-            <column name="created_at" type="timestamp with time zone">                 <constraints nullable="false" />
-            </column>         </createTable>
-        <createIndex tableName="agent_checkpoints" indexName="idx_agent_checkpoints_owner_thread_ns">
-            <column name="owner_host_id" />             <column name="thread_id" />             <column name="checkpoint_ns" />
-        </createIndex>         <createIndex tableName="agent_checkpoints" indexName="idx_agent_checkpoints_owner_thread_created">
-            <column name="owner_host_id" />             <column name="thread_id" />             <column name="created_at" />
-        </createIndex>         <createIndex tableName="agent_checkpoints" indexName="idx_agent_checkpoints_owner_thread_ns_id">
-            <column name="owner_host_id" />             <column name="thread_id" />             <column name="checkpoint_ns" />
-            <column name="checkpoint_id" />         </createIndex>     </changeSet>
-    <changeSet id="20261220-02-agent-checkpoint-writes" author="myrmec">         <preConditions onFail="MARK_RAN">             <not>
-                <tableExists tableName="agent_checkpoint_writes" />             </not>         </preConditions>
-        <createTable tableName="agent_checkpoint_writes">             <column name="owner_host_id" type="uuid">
-                <constraints primaryKey="true" nullable="false" />             </column>
-            <column name="thread_id" type="varchar(255)">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="checkpoint_ns" type="varchar(255)">
-                <constraints primaryKey="true" nullable="false" />             </column>
-            <column name="checkpoint_id" type="varchar(255)">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="task_id" type="varchar(255)">
-                <constraints primaryKey="true" nullable="false" />             </column>
-            <column name="channel" type="varchar(255)">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="idx" type="integer">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="write_type" type="varchar(64)">                 <constraints nullable="false" />
-            </column>             <column name="value_blob" type="text">                 <constraints nullable="false" />
-            </column>         </createTable>
-        <createIndex tableName="agent_checkpoint_writes" indexName="idx_agent_checkpoint_writes_identity">
-            <column name="owner_host_id" />             <column name="thread_id" />             <column name="checkpoint_ns" />
-            <column name="checkpoint_id" />         </createIndex>     </changeSet>
-    <changeSet id="20261220-03-agent-checkpoint-migrations" author="myrmec">         <preConditions onFail="MARK_RAN">             <not>
-                <tableExists tableName="agent_checkpoint_migrations" />             </not>         </preConditions>
-        <createTable tableName="agent_checkpoint_migrations">             <column name="module_key" type="varchar(255)">
-                <constraints primaryKey="true" nullable="false" />             </column>
-            <column name="schema_version" type="int">                 <constraints primaryKey="true" nullable="false" />
-            </column>             <column name="installed_at" type="timestamp with time zone">
-                <constraints nullable="false" />             </column>         </createTable>     </changeSet>
-    <changeSet id="20261220-04-agent-checkpoint-schema-version" author="myrmec">         <preConditions onFail="MARK_RAN">
+
+    <!-- Fresh v2 schema. The v1 changeset IDs are intentionally absent: live
+         databases have already recorded them as ran, so reusing or editing
+         those IDs would not change schema. New v2 IDs discard v1 rows and
+         create an owner-free Protobuf-native schema. -->
+    <changeSet id="20261220-v2-01-drop-v1-tables" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="agent_checkpoints" />
+        </preConditions>
+        <sql splitStatements="true" endDelimiter=";">
+            DROP TABLE IF EXISTS agent_checkpoint_writes;
+            DROP TABLE IF EXISTS agent_checkpoints;
+            DROP TABLE IF EXISTS agent_checkpoint_migrations;
+        </sql>
+    </changeSet>
+
+    <changeSet id="20261220-v2-02-create-agent-checkpoints" author="myrmec">
+        <preConditions onFail="MARK_RAN">
             <sqlCheck expectedResult="0">
-                SELECT COUNT(*) FROM agent_checkpoint_migrations WHERE module_key = 'ai.myrmec.checkpoint' AND schema_version = 1
-            </sqlCheck>         </preConditions>         <insert tableName="agent_checkpoint_migrations">
-            <column name="module_key" value="ai.myrmec.checkpoint" />             <column name="schema_version" valueNumeric="1" />
-            <column name="installed_at" valueComputed="CURRENT_TIMESTAMP" />         </insert>     </changeSet> </databaseChangeLog>
+                SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE LOWER(TABLE_NAME) = 'agent_checkpoints'
+            </sqlCheck>
+        </preConditions>
+        <createTable tableName="agent_checkpoints">
+            <column name="thread_id" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="checkpoint_ns" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="checkpoint_id" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="parent_checkpoint_id" type="varchar(255)" />
+            <column name="checkpoint_type" type="varchar(64)">
+                <constraints nullable="false" />
+            </column>
+            <column name="checkpoint_blob" type="varbinary">
+                <constraints nullable="false" />
+            </column>
+            <column name="metadata_type" type="varchar(64)">
+                <constraints nullable="false" />
+            </column>
+            <column name="metadata_blob" type="varbinary">
+                <constraints nullable="false" />
+            </column>
+            <column name="config_json" type="text">
+                <constraints nullable="false" />
+            </column>
+            <column name="new_versions_json" type="text">
+                <constraints nullable="false" />
+            </column>
+            <column name="step" type="integer" />
+            <column name="source" type="varchar(255)" />
+            <column name="created_at" type="timestamp with time zone">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+        <createIndex tableName="agent_checkpoints" indexName="idx_agent_checkpoints_thread_ns_id">
+            <column name="thread_id" />
+            <column name="checkpoint_ns" />
+            <column name="checkpoint_id" />
+        </createIndex>
+        <createIndex tableName="agent_checkpoints" indexName="idx_agent_checkpoints_thread_created">
+            <column name="thread_id" />
+            <column name="created_at" />
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="20261220-v2-03-create-agent-checkpoint-writes" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">
+                SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE LOWER(TABLE_NAME) = 'agent_checkpoint_writes'
+            </sqlCheck>
+        </preConditions>
+        <createTable tableName="agent_checkpoint_writes">
+            <column name="thread_id" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="checkpoint_ns" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="checkpoint_id" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="task_id" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="channel" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="idx" type="integer">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="write_type" type="varchar(64)">
+                <constraints nullable="false" />
+            </column>
+            <column name="value_blob" type="varbinary">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+        <createIndex tableName="agent_checkpoint_writes" indexName="idx_agent_checkpoint_writes_identity">
+            <column name="thread_id" />
+            <column name="checkpoint_ns" />
+            <column name="checkpoint_id" />
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="20261220-v2-04-schema-version" author="myrmec">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">
+                SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE LOWER(TABLE_NAME) = 'agent_checkpoint_migrations'
+            </sqlCheck>
+        </preConditions>
+        <createTable tableName="agent_checkpoint_migrations">
+            <column name="module_key" type="varchar(255)">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="schema_version" type="int">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="installed_at" type="timestamp with time zone">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+        <insert tableName="agent_checkpoint_migrations">
+            <column name="module_key" value="ai.myrmec.checkpoint" />
+            <column name="schema_version" valueNumeric="2" />
+            <column name="installed_at" valueComputed="CURRENT_TIMESTAMP" />
+        </insert>
+    </changeSet>
+</databaseChangeLog>
