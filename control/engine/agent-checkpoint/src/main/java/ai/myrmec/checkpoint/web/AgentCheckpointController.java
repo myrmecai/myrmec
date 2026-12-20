@@ -32,6 +32,12 @@ import org.springframework.web.bind.annotation.RequestParam; import org.springfr
         threadId = decodePathSegment(threadId);         checkpointNs = decodePathSegment(checkpointNs);
         checkpointId = decodePathSegment(checkpointId);         validator.validateGetTuple(threadId, checkpointNs, checkpointId);         CheckpointTuple tuple = service.getTuple(
                 ownerHostId, threadId, checkpointNs, checkpointId);         return ResponseEntity.ok(tuple);     }
+    @GetMapping("/checkpoints/{threadId}")
+    public ResponseEntity<CheckpointTuple> getTupleWithEmptyNamespace(
+            @RequestHeader(value = "Authorization", required = false)                     String authorization,
+            @PathVariable String threadId) {         UUID ownerHostId = verifier.verify(authorization);
+        threadId = decodePathSegment(threadId);         validator.validateGetTuple(threadId, "", null);
+        CheckpointTuple tuple = service.getTuple(ownerHostId, threadId, "", null);         return ResponseEntity.ok(tuple);     }
     @DeleteMapping("/checkpoints/{threadId}")     public OkResponse deleteThread(
             @RequestHeader(value = "Authorization", required = false)                     String authorization,
             @PathVariable String threadId) {         UUID ownerHostId = verifier.verify(authorization);

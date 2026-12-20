@@ -52,7 +52,25 @@ class AgentCheckpointControllerTest {     private static final String SECRET = "
         Map<String, Object> body = new LinkedHashMap<>();         body.put("config", config(checkpointId));
         body.put("checkpoint", Map.of(                 "type", "json", "valueBase64", base64(checkpointJson)));
         body.put("metadata", Map.of(                 "type", "json", "valueBase64", base64("{\"source\":\"input\"}")));
+        body.put("newVersions", Map.of("answer", 1));         return mapper.writeValueAsString(body);     }
+    private String emptyNamespacePutBody(String checkpointId) throws Exception {
+        Map<String, Object> configurable = new LinkedHashMap<>();
+        configurable.put("thread_id", "thread-1");         configurable.put("checkpoint_ns", "");
+        configurable.put("checkpoint_id", checkpointId);         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("config", new RunnableConfig(                 configurable, null, null, null, null, null));
+        body.put("checkpoint", Map.of("type", "json",                 "valueBase64", base64("{\"id\":\"" + checkpointId + "\",\"v\":4}")));
+        body.put("metadata", Map.of("type", "json",                 "valueBase64", base64("{\"source\":\"input\"}")));
         body.put("newVersions", Map.of("answer", 1));         return mapper.writeValueAsString(body);     }     @Test
+    void getTupleWithEmptyNamespaceUsesTrailingSlashNormalizedPath() throws Exception {
+        mvc.perform(put("/api/v1/agent/checkpoints")
+                        .header("Authorization", auth(HOST_ID))                         .contentType(MediaType.APPLICATION_JSON)
+                        .content(emptyNamespacePutBody("cp-root")))
+                .andExpect(status().isOk());         mvc.perform(get("/api/v1/agent/checkpoints/thread-1")
+                        .header("Authorization", auth(HOST_ID)))                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.configurable.thread_id")                         .value("thread-1"))
+                .andExpect(jsonPath("$.config.configurable.checkpoint_ns")                         .value(""))
+                .andExpect(jsonPath("$.config.configurable.checkpoint_id")                         .value("cp-root"));
+    }     @Test
     void putInfersCheckpointIdAndGetTupleReturnsExactWireShape() throws Exception {         String body = putBody(
                 null, "{\"id\":\"cp-42\",\"v\":4,\"channel_values\":{\"answer\":42}}");         mvc.perform(put("/api/v1/agent/checkpoints")
                         .header("Authorization", auth(HOST_ID))                         .contentType(MediaType.APPLICATION_JSON)
