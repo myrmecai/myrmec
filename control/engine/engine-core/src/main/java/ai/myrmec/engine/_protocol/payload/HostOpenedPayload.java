@@ -100,8 +100,8 @@ public record HostOpenedPayload(
             if (baseUrl == null || baseUrl.isBlank()) {
                 throw new IllegalArgumentException("agentCheckpoints.baseUrl is required");
             }
-            if (version != 1) {
-                throw new IllegalArgumentException("agentCheckpoints.version must be 1");
+            if (version != 2) {
+                throw new IllegalArgumentException("agentCheckpoints.version must be 2");
             }
         }
     }

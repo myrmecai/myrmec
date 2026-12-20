@@ -16,7 +16,7 @@ public class AgentCheckpointSettings {
     public static final String MODE_KEY = "myrmec.agentCheckpoints.mode";
     public static final String BASE_URL_KEY = "myrmec.agentCheckpoints.baseUrl";
     public static final String VERSION_KEY = "myrmec.agentCheckpoints.version";
-    public static final int SUPPORTED_VERSION = 1;
+    public static final int SUPPORTED_VERSION = 2;
 
     private final SystemSettingService systemSettingService;
 

@@ -34,30 +34,39 @@ class AgentCheckpointSettingsTest {
                 "myrmec.agentCheckpoints.baseUrl",
                 "http://localhost:9090/api/v1/agent/checkpoints"))
                 .thenReturn("https://checkpoints.example.test/api/v1/agent/checkpoints");
-        when(systemSettingService.getInt("myrmec.agentCheckpoints.version", 1L))
-                .thenReturn(1L);
+        when(systemSettingService.getInt("myrmec.agentCheckpoints.version", 2L))
+                .thenReturn(2L);
 
         HostOpenedPayload.AgentCheckpointCapability capability = settings.toCapability();
 
+        assertThat(AgentCheckpointSettings.SUPPORTED_VERSION).isEqualTo(2);
         assertThat(capability.enabled()).isTrue();
         assertThat(capability.mode()).isEqualTo("remote");
         assertThat(capability.baseUrl())
                 .isEqualTo("https://checkpoints.example.test/api/v1/agent/checkpoints");
-        assertThat(capability.version()).isEqualTo(1);
+        assertThat(capability.version()).isEqualTo(2);
     }
 
     @Test
-    void rejectsUnsupportedVersionAndModeAtTheBoundary() {
+    void rejectsRemovedVersionOne() {
         when(systemSettingService.getBoolean("myrmec.agentCheckpoints.enabled", false))
                 .thenReturn(true);
-        when(systemSettingService.getString("myrmec.agentCheckpoints.mode", "embedded"))
-                .thenReturn("database");
-        when(systemSettingService.getString(
-                "myrmec.agentCheckpoints.baseUrl",
-                "http://localhost:9090/api/v1/agent/checkpoints"))
-                .thenReturn("https://checkpoints.example.test/api/v1/agent/checkpoints");
-        when(systemSettingService.getInt("myrmec.agentCheckpoints.version", 1L))
-                .thenReturn(2L);
+        when(systemSettingService.getInt("myrmec.agentCheckpoints.version", 2L))
+                .thenReturn(1L);
+
+        assertThatThrownBy(() -> settings.toCapability())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("myrmec.agentCheckpoints.version")
+                .hasMessageContaining("2")
+                .hasMessageContaining("1");
+    }
+
+    @Test
+    void rejectsUnsupportedVersionAtTheBoundary() {
+        when(systemSettingService.getBoolean("myrmec.agentCheckpoints.enabled", false))
+                .thenReturn(true);
+        when(systemSettingService.getInt("myrmec.agentCheckpoints.version", 2L))
+                .thenReturn(3L);
 
         assertThatThrownBy(() -> settings.toCapability())
                 .isInstanceOf(IllegalArgumentException.class)

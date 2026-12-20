@@ -29,4 +29,21 @@ class AgentCheckpointSettingsSeedTest {
                     "myrmec.agentCheckpoints.version");
         }
     }
+
+    @Test
+    void seedsWireProtocolVersionTwo() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        try (InputStream input = getClass().getResourceAsStream(
+                "/seed-data/required/system-settings.json")) {
+            assertThat(input).isNotNull();
+            JsonNode settings = mapper.readTree(input);
+
+            JsonNode version = java.util.stream.StreamSupport.stream(settings.spliterator(), false)
+                    .filter(node -> "myrmec.agentCheckpoints.version".equals(node.path("key").asText()))
+                    .findFirst()
+                    .orElseThrow();
+
+            assertThat(version.path("value").asText()).isEqualTo("2");
+        }
+    }
 }

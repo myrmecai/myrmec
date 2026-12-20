@@ -39,7 +39,7 @@ class HostOpenedPayloadStreamLimitsTest {
                         true,
                         "embedded",
                         "http://localhost:9090/api/v1/agent/checkpoints",
-                        1);
+                        2);
         HostOpenedPayload payload = payloadWith(capability);
 
         JsonNode node = mapper.valueToTree(payload);
@@ -48,7 +48,7 @@ class HostOpenedPayloadStreamLimitsTest {
         assertEquals("embedded", advertised.path("mode").asText());
         assertEquals("http://localhost:9090/api/v1/agent/checkpoints",
                 advertised.path("baseUrl").asText());
-        assertEquals(1, advertised.path("version").asInt());
+        assertEquals(2, advertised.path("version").asInt());
         assertFalse(mapper.valueToTree(payloadWith(null)).has("agentCheckpoints"));
         assertTrue(payload.toString().contains("agentCheckpoints="));
     }
@@ -57,13 +57,24 @@ class HostOpenedPayloadStreamLimitsTest {
     void rejectsInvalidCapabilityShape() {
         assertThrows(IllegalArgumentException.class, () ->
                 new HostOpenedPayload.AgentCheckpointCapability(
-                        true, "database", "https://example.test", 1));
+                        true, "database", "https://example.test", 2));
         assertThrows(IllegalArgumentException.class, () ->
                 new HostOpenedPayload.AgentCheckpointCapability(
-                        true, "embedded", "", 1));
+                        true, "embedded", "", 2));
+    }
+
+    @Test
+    void rejectsRemovedCapabilityVersionOne() {
         assertThrows(IllegalArgumentException.class, () ->
                 new HostOpenedPayload.AgentCheckpointCapability(
-                        true, "embedded", "https://example.test", 2));
+                        true, "embedded", "https://example.test", 1));
+    }
+
+    @Test
+    void rejectsUnsupportedCapabilityVersionThree() {
+        assertThrows(IllegalArgumentException.class, () ->
+                new HostOpenedPayload.AgentCheckpointCapability(
+                        true, "embedded", "https://example.test", 3));
     }
 
     private HostOpenedPayload payloadWith(

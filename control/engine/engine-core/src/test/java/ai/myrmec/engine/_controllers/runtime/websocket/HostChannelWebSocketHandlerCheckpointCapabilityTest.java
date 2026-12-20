@@ -76,7 +76,7 @@ class HostChannelWebSocketHandlerCheckpointCapabilityTest {
                 true,
                 "remote",
                 "https://checkpoints.example.test/api/v1/agent/checkpoints",
-                1));
+                2));
 
         HostChannelWebSocketHandler handler = handler(hosts, instances, encryption, nodes, settings);
         WebSocketSession socket = socket(hostId);
@@ -105,7 +105,7 @@ class HostChannelWebSocketHandlerCheckpointCapabilityTest {
         assertThat(payload.path("agentCheckpoints").path("mode").asText()).isEqualTo("remote");
         assertThat(payload.path("agentCheckpoints").path("baseUrl").asText())
                 .isEqualTo("https://checkpoints.example.test/api/v1/agent/checkpoints");
-        assertThat(payload.path("agentCheckpoints").path("version").asInt()).isEqualTo(1);
+        assertThat(payload.path("agentCheckpoints").path("version").asInt()).isEqualTo(2);
     }
 
     @Test

@@ -110,7 +110,7 @@
   {
     "key": "myrmec.agentCheckpoints.version",
     "valueType": "INT",
-    "value": "1",
-    "description": "Agent checkpoint wire protocol version; only version 1 is advertised."
+    "value": "2",
+    "description": "Agent checkpoint wire protocol version; only version 2 is advertised."
   }
 ]
