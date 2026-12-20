@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import ai.myrmec.engine._protocol.HostProtocol;
 import ai.myrmec.engine._protocol.HostProtocolEnvelope;
 import ai.myrmec.engine._protocol.payload.SessionInitFailedPayload;
+import ai.myrmec.engine.agent.AgentCheckpointSettings;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
 import ai.myrmec.engine.agent.AgentHostRepository;
 import ai.myrmec.engine.harness.runtime.execution.ExecutionCommandSender;
@@ -54,7 +55,8 @@ class HostChannelWebSocketHandlerSessionInitFailedTest {
                 runService,
                 mock(ExecutionCommandSender.class),
                 mock(AgentHostInstanceRepository.class),
-                mock(SessionAllocator.class));
+                mock(SessionAllocator.class),
+                mock(AgentCheckpointSettings.class));
         WebSocketSession socket = mock(WebSocketSession.class);
         UUID instanceId = UUID.randomUUID();
         Map<String, Object> attributes = new HashMap<>();

@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import ai.myrmec.engine._protocol.HostProtocol;
 import ai.myrmec.engine._protocol.HostProtocolEnvelope;
+import ai.myrmec.engine._protocol.SessionInteractionCapability;
 import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
 import ai.myrmec.engine._protocol.payload.HostCapacityPayload;
@@ -36,6 +37,7 @@ import ai.myrmec.engine._protocol.payload.SessionRejectPayload;
 import ai.myrmec.engine._system.exception.ProtocolException;
 import ai.myrmec.engine.agent.AgentHost;
 import ai.myrmec.engine.agent.AgentHostInstance;
+import ai.myrmec.engine.agent.AgentCheckpointSettings;
 import ai.myrmec.engine.agent.AgentHostInstanceRepository;
 import ai.myrmec.engine.agent.AgentHostRepository;
 import ai.myrmec.engine.agent.AgentHostType;
@@ -82,6 +84,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 	private final ExecutionCommandSender executionCommandSender;
 	private final AgentHostInstanceRepository instanceRepository;
 	private final SessionAllocator sessionAllocator;
+	private final AgentCheckpointSettings agentCheckpointSettings;
 	
 	@Value("${myrmec.host.heartbeat-interval-seconds:15}")
 	private int heartbeatIntervalSeconds;
@@ -111,7 +114,8 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 			NodeRegistryService nodeRegistryService, SessionRepository sessionRepository,
 			MessageTransport transport, EncryptionService encryptionService,
 			HostResumeReconcileService resumeReconcileService, HarnessRunService harnessRunService,
-			ExecutionCommandSender executionCommandSender, AgentHostInstanceRepository instanceRepository, SessionAllocator sessionAllocator) {
+			ExecutionCommandSender executionCommandSender, AgentHostInstanceRepository instanceRepository,
+			SessionAllocator sessionAllocator, AgentCheckpointSettings agentCheckpointSettings) {
 		super();
 		this.objectMapper = objectMapper;
 		this.agentHostRepository = agentHostRepository;
@@ -127,6 +131,7 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		this.executionCommandSender = executionCommandSender;
 		this.instanceRepository = instanceRepository;
 		this.sessionAllocator = sessionAllocator;
+		this.agentCheckpointSettings = agentCheckpointSettings;
 	}
 
 	/** Exposed for handler tests to assert registration. */
@@ -311,14 +316,9 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 		transport.bindHostChannel(instance.getId(),
 				json -> connectionManager.sendRawMessage(instance.getId(), json));
 
-		send(session, HostProtocolEnvelope.reply(HostProtocol.HOST_OPENED, envelope.getMessageId(),
-				new HostOpenedPayload(instance.getId(), HostProtocol.SUPPORTED_VERSION, effective,
-						heartbeatIntervalSeconds, offerTimeoutSeconds, eventReplayWindowSeconds,
-						new HostOpenedPayload.StreamLimits(maxFrameBytes, maxInlineContentBytes, previewMessageSize,
-								maxBufferedDeltaBytes, maxUnackedEventBytes,
-								eventBackpressureTimeoutSeconds),
-						nodeRegistryService.getSelfNodeId(), pskBase64, pskKeyId,
-						new HostOpenedPayload.AcceptedCapabilities(sessionInteraction)),
+				send(session, HostProtocolEnvelope.reply(HostProtocol.HOST_OPENED, envelope.getMessageId(),
+				hostOpenedPayload(instance.getId(), effective, HostProtocol.SUPPORTED_VERSION,
+					nodeRegistryService.getSelfNodeId(), pskBase64, pskKeyId, sessionInteraction),
 				objectMapper));
 	}
 
@@ -623,5 +623,35 @@ public class HostChannelWebSocketHandler extends AbstractChannel {
 	@Override
 	protected ObjectMapper getObjectMapper() {
 		return objectMapper;
+	}
+
+	/** Package-private behavior seam for §6.3 host.opened payload construction. */
+	HostOpenedPayload hostOpenedPayload(
+			UUID instanceId,
+			int effectivePoolSize,
+			int protocolVersion,
+			String nodeId,
+			String pskBase64,
+			UUID pskKeyId,
+			SessionInteractionCapability sessionInteraction) {
+		return new HostOpenedPayload(
+				instanceId,
+				protocolVersion,
+				effectivePoolSize,
+				heartbeatIntervalSeconds,
+				offerTimeoutSeconds,
+				eventReplayWindowSeconds,
+				new HostOpenedPayload.StreamLimits(
+						maxFrameBytes,
+						maxInlineContentBytes,
+						previewMessageSize,
+						maxBufferedDeltaBytes,
+						maxUnackedEventBytes,
+						eventBackpressureTimeoutSeconds),
+				nodeId,
+				pskBase64,
+				pskKeyId,
+				new HostOpenedPayload.AcceptedCapabilities(sessionInteraction),
+				agentCheckpointSettings.toCapability());
 	}
 }
