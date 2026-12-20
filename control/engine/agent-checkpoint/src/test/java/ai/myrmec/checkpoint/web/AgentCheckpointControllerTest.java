@@ -70,6 +70,17 @@ class AgentCheckpointControllerTest {     private static final String SECRET = "
                 .andExpect(jsonPath("$.config.configurable.thread_id")                         .value("thread-1"))
                 .andExpect(jsonPath("$.config.configurable.checkpoint_ns")                         .value(""))
                 .andExpect(jsonPath("$.config.configurable.checkpoint_id")                         .value("cp-root"));
+    }
+    @Test
+    void getTupleWithEmptyNamespaceUsesSdkTrailingSlashPath() throws Exception {
+        mvc.perform(put("/api/v1/agent/checkpoints")
+                        .header("Authorization", auth(HOST_ID))                         .contentType(MediaType.APPLICATION_JSON)
+                        .content(emptyNamespacePutBody("cp-root")))
+                .andExpect(status().isOk());         mvc.perform(get("/api/v1/agent/checkpoints/thread-1/")
+                        .header("Authorization", auth(HOST_ID)))                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.configurable.thread_id")                         .value("thread-1"))
+                .andExpect(jsonPath("$.config.configurable.checkpoint_ns")                         .value(""))
+                .andExpect(jsonPath("$.config.configurable.checkpoint_id")                         .value("cp-root"));
     }     @Test
     void putInfersCheckpointIdAndGetTupleReturnsExactWireShape() throws Exception {         String body = putBody(
                 null, "{\"id\":\"cp-42\",\"v\":4,\"channel_values\":{\"answer\":42}}");         mvc.perform(put("/api/v1/agent/checkpoints")
