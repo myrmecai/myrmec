@@ -36,7 +36,17 @@ class AgentCheckpointControllerTest {     private static final String SECRET = "
         environment.setProperty("myrmec.auth.issuer", "https://myrmec.ai/engine");
         HostJwtVerifier verifier = new HostJwtVerifier(environment);         mvc = MockMvcBuilders
                 .standaloneSetup(new AgentCheckpointController(service, verifier, validator))
-                .setControllerAdvice(new CheckpointExceptionHandler())                 .build();     }
+                .setControllerAdvice(new GlobalFallbackAdvice(),                         new CheckpointExceptionHandler())                 .build();     }
+
+    @org.springframework.web.bind.annotation.RestControllerAdvice
+    static class GlobalFallbackAdvice {
+        @org.springframework.web.bind.annotation.ExceptionHandler(Exception.class)
+        org.springframework.http.ResponseEntity<String> handle(Exception ignored) {
+            return org.springframework.http.ResponseEntity
+                    .status(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("INTERNAL_ERROR");
+        }
+    }
     private static String base64(String text) {         return Base64.getEncoder().encodeToString(
                 text.getBytes(StandardCharsets.UTF_8));     }     private static String hostToken(UUID hostId) {
         SecretKey key = Keys.hmacShaKeyFor(                 SECRET.getBytes(StandardCharsets.UTF_8));         return Jwts.builder()

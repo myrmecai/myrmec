@@ -3,10 +3,11 @@
 package ai.myrmec.checkpoint.web; import ai.myrmec.checkpoint.dto.ErrorResponse;
 import ai.myrmec.checkpoint.security.CheckpointAuthException; import ai.myrmec.checkpoint.security.CheckpointNotFoundException;
 import ai.myrmec.checkpoint.validation.CheckpointValidationException; import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity; import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.core.Ordered; import org.springframework.core.annotation.Order; import org.springframework.http.ResponseEntity; import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException; import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler; import org.springframework.web.bind.annotation.RestControllerAdvice;
-@RestControllerAdvice(assignableTypes = AgentCheckpointController.class) public class CheckpointExceptionHandler {
+@RestControllerAdvice(assignableTypes = AgentCheckpointController.class) @Order(Ordered.HIGHEST_PRECEDENCE)
+public class CheckpointExceptionHandler {
     @ExceptionHandler(CheckpointValidationException.class)     public ResponseEntity<ErrorResponse> handleValidation(
             CheckpointValidationException exception) {         return response(HttpStatus.BAD_REQUEST,
                 "VALIDATION_ERROR", exception.getMessage());     }     @ExceptionHandler({
