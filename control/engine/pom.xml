@@ -26,6 +26,8 @@
     <modules>
         <module>engine-spi</module>
         <module>engine-core</module>
+        <module>agent-checkpoint</module>
+        <module>agent-checkpoint-standalone</module>
     </modules>
 
     <properties>
