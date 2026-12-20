@@ -88,5 +88,29 @@
     "valueType": "RATIO",
     "value": "0.5",
     "description": "Maximum fraction of the resolved per-turn context token budget that inline attachment text may occupy in aggregate."
+  },
+  {
+    "key": "myrmec.agentCheckpoints.enabled",
+    "valueType": "BOOL",
+    "value": "false",
+    "description": "Advertise the durable agent checkpoint capability to host.opened. Phase 0 keeps SDK MemorySaver behavior unchanged."
+  },
+  {
+    "key": "myrmec.agentCheckpoints.mode",
+    "valueType": "STRING",
+    "value": "embedded",
+    "description": "Agent checkpoint deployment mode: embedded or remote."
+  },
+  {
+    "key": "myrmec.agentCheckpoints.baseUrl",
+    "valueType": "STRING",
+    "value": "http://localhost:9090/api/v1/agent/checkpoints",
+    "description": "Agent-visible HTTP checkpoint endpoint; never a database URI and never a database credential."
+  },
+  {
+    "key": "myrmec.agentCheckpoints.version",
+    "valueType": "INT",
+    "value": "1",
+    "description": "Agent checkpoint wire protocol version; only version 1 is advertised."
   }
 ]

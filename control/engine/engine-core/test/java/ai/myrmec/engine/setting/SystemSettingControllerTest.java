@@ -39,6 +39,24 @@ class SystemSettingControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void adminCanListAgentCheckpointSettings() {
+        ResponseEntity<List<SystemSettingResponse>> listed = restTemplate.exchange(
+                "/api/v1/admin/system-settings",
+                HttpMethod.GET,
+                new HttpEntity<>(adminHeaders()),
+                new ParameterizedTypeReference<List<SystemSettingResponse>>() {});
+
+        assertThat(listed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(listed.getBody())
+                .extracting(SystemSettingResponse::key)
+                .contains(
+                        "myrmec.agentCheckpoints.enabled",
+                        "myrmec.agentCheckpoints.mode",
+                        "myrmec.agentCheckpoints.baseUrl",
+                        "myrmec.agentCheckpoints.version");
+    }
+
+    @Test
     void adminCanUpdateAnIntSettingAndAuditIsRecorded() {
         long auditBefore = auditEventRepository.count();
 
