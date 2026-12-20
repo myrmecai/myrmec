@@ -211,7 +211,7 @@ class HostPskLifecycleTest extends IntegrationTestBase {
         assertThat(new ai.myrmec.engine._protocol.payload.HostOpenedPayload(
                 setup.instanceId(), 1, 1, 15, 10, 3600,
                 new ai.myrmec.engine._protocol.payload.HostOpenedPayload.StreamLimits(
-                        65536, 262144, 8388608, 30),
+                        65536, 32768, 1024, 262144, 8388608, 30),
                 "node-1",
                 setup.pskBase64(),
                 setup.pskKeyId(),
