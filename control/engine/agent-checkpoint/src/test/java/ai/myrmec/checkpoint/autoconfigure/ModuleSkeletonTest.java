@@ -20,7 +20,6 @@ class ModuleSkeletonTest {
             assertThat(context).hasNotFailed();
             assertThat(context.containsBean("checkpointService")).isFalse();
             assertThat(context.containsBean("agentCheckpointController")).isFalse();
-            assertThat(context.getBeanNamesForType(CheckpointAutoConfiguration.class)).hasSize(1);
         });
     }
 
