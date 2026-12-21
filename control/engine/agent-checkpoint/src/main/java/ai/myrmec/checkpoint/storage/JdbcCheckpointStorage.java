@@ -16,8 +16,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * JDBC storage for Protobuf v2. All opaque payloads are raw byte[] columns.
- * Upserts use MERGE ... KEY (...), a single atomic SQL upsert that works on
- * H2 and PostgreSQL; no sibling writes are deleted.
+ * Upserts use portable UPDATE-then-INSERT statements because H2's
+ * MERGE ... KEY syntax is rejected by PostgreSQL; no sibling writes are deleted.
  */
 public class JdbcCheckpointStorage implements CheckpointStorage {
 
@@ -29,21 +29,33 @@ public class JdbcCheckpointStorage implements CheckpointStorage {
 			FROM agent_checkpoints
 			""";
 
-	private static final String UPSERT_CHECKPOINT = """
-			MERGE INTO agent_checkpoints (
+	private static final String UPDATE_CHECKPOINT = """
+			UPDATE agent_checkpoints SET
+			    parent_checkpoint_id = ?, checkpoint_type = ?, checkpoint_blob = ?,
+			    metadata_type = ?, metadata_blob = ?, config_json = ?,
+			    new_versions_json = ?, step = ?, source = ?, created_at = ?
+			WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?
+			""";
+
+	private static final String INSERT_CHECKPOINT = """
+			INSERT INTO agent_checkpoints (
 			    thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id,
 			    checkpoint_type, checkpoint_blob, metadata_type, metadata_blob,
 			    config_json, new_versions_json, step, source, created_at
-			) KEY (thread_id, checkpoint_ns, checkpoint_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			""";
 
-	private static final String UPSERT_WRITE = """
-			MERGE INTO agent_checkpoint_writes (
+	private static final String UPDATE_WRITE = """
+			UPDATE agent_checkpoint_writes SET write_type = ?, value_blob = ?
+			WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?
+			  AND task_id = ? AND channel = ? AND idx = ?
+			""";
+
+	private static final String INSERT_WRITE = """
+			INSERT INTO agent_checkpoint_writes (
 			    thread_id, checkpoint_ns, checkpoint_id, task_id, channel, idx,
 			    write_type, value_blob
-			) KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, channel, idx)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			""";
 
 	private final JdbcClient jdbcClient;
@@ -55,23 +67,45 @@ public class JdbcCheckpointStorage implements CheckpointStorage {
 	@Override
 	public void upsertCheckpoint(StoredCheckpoint checkpoint) {
 		CheckpointIdentity identity = checkpoint.identity();
-		jdbcClient.sql(UPSERT_CHECKPOINT)
+		String configJson = writeConfigJson(checkpoint.config());
+		String newVersionsJson = writeJsonValuesJson(checkpoint.newVersions());
+		Timestamp createdAt = Timestamp.from(checkpoint.createdAt());
+		int updated = jdbcClient.sql(UPDATE_CHECKPOINT)
+				.params(
+						checkpoint.parentCheckpointId(),
+						checkpoint.checkpoint().type(), checkpoint.checkpoint().value(),
+						checkpoint.metadata().type(), checkpoint.metadata().value(),
+						configJson, newVersionsJson,
+						checkpoint.step(), checkpoint.source(), createdAt,
+						identity.threadId(), identity.checkpointNs(), identity.checkpointId())
+				.update();
+		if (updated > 0) {
+			return;
+		}
+		jdbcClient.sql(INSERT_CHECKPOINT)
 				.params(
 						identity.threadId(), identity.checkpointNs(), identity.checkpointId(),
 						checkpoint.parentCheckpointId(),
 						checkpoint.checkpoint().type(), checkpoint.checkpoint().value(),
 						checkpoint.metadata().type(), checkpoint.metadata().value(),
-						writeConfigJson(checkpoint.config()),
-						writeJsonValuesJson(checkpoint.newVersions()),
-						checkpoint.step(), checkpoint.source(),
-						Timestamp.from(checkpoint.createdAt()))
+						configJson, newVersionsJson,
+						checkpoint.step(), checkpoint.source(), createdAt)
 				.update();
 	}
 
 	@Override
 	public void upsertWrites(CheckpointIdentity identity, List<StoredWrite> writes) {
 		for (StoredWrite write : writes) {
-			jdbcClient.sql(UPSERT_WRITE)
+			int updated = jdbcClient.sql(UPDATE_WRITE)
+					.params(
+							write.type(), write.value(),
+							identity.threadId(), identity.checkpointNs(), identity.checkpointId(),
+							write.taskId(), write.channel(), write.idx())
+					.update();
+			if (updated > 0) {
+				continue;
+			}
+			jdbcClient.sql(INSERT_WRITE)
 					.params(
 							identity.threadId(), identity.checkpointNs(), identity.checkpointId(),
 							write.taskId(), write.channel(), write.idx(),

@@ -6,6 +6,8 @@ import ai.myrmec.checkpoint.dto.ErrorResponse;
 import ai.myrmec.checkpoint.security.CheckpointAuthException;
 import ai.myrmec.checkpoint.security.CheckpointNotFoundException;
 import ai.myrmec.checkpoint.validation.CheckpointValidationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -24,6 +26,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice(assignableTypes = AgentCheckpointController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class CheckpointExceptionHandler {
+
+	private static final Logger log = LoggerFactory.getLogger(CheckpointExceptionHandler.class);
 
 	@ExceptionHandler(CheckpointValidationException.class)
 	public ResponseEntity<ErrorResponse> handleValidation(
@@ -65,7 +69,8 @@ public class CheckpointExceptionHandler {
 	}
 
 	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ErrorResponse> handleUnexpected(Exception ignored) {
+	public ResponseEntity<ErrorResponse> handleUnexpected(Exception exception) {
+		log.error("Unexpected checkpoint service error", exception);
 		return response(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
 				"Unexpected checkpoint service error");
 	}

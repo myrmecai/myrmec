@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ai.myrmec.checkpoint.wire.CheckpointWireV2Codec;
 import ai.myrmec.checkpoint.wire.CheckpointWireV2Codec;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -73,6 +75,18 @@ class JdbcCheckpointStorageTest {
 
 	private int count(String sql) {
 		return storage.countForTest(sql);
+	}
+
+	@Test
+	void upsertSqlUsesPortableStatementsInsteadOfH2MergeKeySyntax() throws Exception {
+		String source = Files.readString(Path.of(
+				"src/main/java/ai/myrmec/checkpoint/storage/JdbcCheckpointStorage.java"));
+		assertThat(source).doesNotContain("MERGE INTO");
+		assertThat(source).doesNotContain(") KEY (");
+		assertThat(source).contains("UPDATE agent_checkpoints SET");
+		assertThat(source).contains("INSERT INTO agent_checkpoints");
+		assertThat(source).contains("UPDATE agent_checkpoint_writes SET");
+		assertThat(source).contains("INSERT INTO agent_checkpoint_writes");
 	}
 
 	@Test
