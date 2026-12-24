@@ -106,11 +106,14 @@ class ExecutionBridgeLargeResultTest {
         verify(conversations, never()).appendMessage(any(), any(), any(), any(), any());
         verify(secrets, never()).inspectOutbound(any(), any(), any());
         verify(quota).recordConsumption(any(), eq(conversation.getAssistantId()), any(), eq(8L));
-        ArgumentCaptor<UserFrame<String>> frame = ArgumentCaptor.forClass(UserFrame.class);
-        verify(transport).sendToUser(frame.capture());
-        String json = ((ai.myrmec.engine.spi.transport.FramePayload.Raw) frame.getValue().payload()).serialized();
-        assertTrue(json.contains("\"type\":\"" + MessageType.MESSAGE_COMPLETE + "\""));
+        ArgumentCaptor<UserFrame<String>> frames = ArgumentCaptor.forClass(UserFrame.class);
+        verify(transport, org.mockito.Mockito.times(2)).sendToUser(frames.capture());
+        String json = ((ai.myrmec.engine.spi.transport.FramePayload.Raw) frames.getAllValues().get(0).payload()).serialized();
+        String terminal = ((ai.myrmec.engine.spi.transport.FramePayload.Raw) frames.getAllValues().get(1).payload()).serialized();
+        assertTrue(json.contains("\"type\":\"" + MessageType.MESSAGE_DURABLE + "\""));
         assertTrue(json.contains(messageId.toString()));
+        assertTrue(terminal.contains("\"type\":\"" + MessageType.EXECUTION_COMPLETE + "\""));
+        assertTrue(terminal.contains("\"terminalKind\":\"COMPLETED\""));
         assertTrue(json.contains("\"contentMode\":\"descriptor\""));
         assertTrue(json.contains("\"content\":\"xxxx\""));
         assertTrue(!json.contains(largeContent));
