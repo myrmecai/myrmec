@@ -24,7 +24,7 @@ public final class MessageType {
      * assistant turn. Carries the full conversation context (system
      * prompt, pinned facts, sliding window, model handle) so the agent
      * can run an LLM call and stream the result back as
-     * {@link #MESSAGE_DELTA} + {@link #MESSAGE_COMPLETE}.
+     * {@link #MESSAGE_DELTA} + {@link #MESSAGE_DURABLE}.
      */
     public static final String CONVERSATION_TURN_ASSIGN = "conversation.turn.assign";
 
@@ -91,7 +91,7 @@ public final class MessageType {
     /**
      * Streamed assistant token delta during a CONVERSATIONAL turn. The agent
      * emits zero-or-more of these between a USER message landing and the
-     * final {@link #MESSAGE_COMPLETE}. Engine fans them out to every WS
+     * final {@link #MESSAGE_DURABLE}. Engine fans them out to every WS
      * viewer (Phase 6c broker).
      */
     public static final String MESSAGE_DELTA = "message.delta";
@@ -104,18 +104,53 @@ public final class MessageType {
     public static final String EXECUTION_EVENT = "execution.event";
 
     /**
-     * Final marker for an assistant turn. Carries the full canonical text
-     * (sum of deltas) plus an optional token-count summary. Engine persists
-     * this as a {@code ConversationMessage} row with role=ASSISTANT.
+     * A persisted conversation row projected to live viewers. This is a
+     * non-terminal durable-row frame; the matching terminal frame closes the
+     * turn's progress state.
      */
-    public static final String MESSAGE_COMPLETE = "message.complete";
+    public static final String MESSAGE_DURABLE = "message.durable";
 
     /**
-     * Agent acknowledgement of a {@link #TASK_CANCEL}. Sent after the agent
-     * has stopped streaming and released resources. Engine treats this as
-     * authoritative confirmation that the cancellation took effect.
+     * Legacy durable-row frame name. Engine producers use
+     * {@link #MESSAGE_DURABLE}; consumers may retain this alias for rollback.
+     *
+     * @deprecated use {@link #MESSAGE_DURABLE}
      */
+    @Deprecated
+    public static final String MESSAGE_COMPLETE = "message.complete";
+
+    /** One durable conversation row replayed on an SSE stream. */
+    public static final String HISTORY_MESSAGE = "history.message";
+
+    /** Marks the start of a bounded durable-history replay on an SSE stream. */
+    public static final String HISTORY_REPLAY_START = "history.replay.start";
+
+    /** Marks the end of a bounded durable-history replay on an SSE stream. */
+    public static final String HISTORY_REPLAY_END = "history.replay.end";
+
+    /** Successful terminal frame for a conversation turn. */
+    public static final String EXECUTION_COMPLETE = "execution.complete";
+
+    /** Failed terminal frame for a conversation turn. */
+    public static final String EXECUTION_FAILED = "execution.failed";
+
+    /** Cancelled terminal frame for a conversation turn. */
+    public static final String EXECUTION_CANCELLED = "execution.cancelled";
+
+    /** Paused terminal frame for a conversation turn. */
+    public static final String EXECUTION_PAUSED = "execution.paused";
+
+    /** Resumed lifecycle frame for a previously paused conversation turn. */
+    public static final String EXECUTION_RESUMED = "execution.resumed";
+
+    /** Task-level cancellation acknowledgement terminal frame. */
     public static final String TASK_CANCELLED = "task.cancelled";
+
+    /** Current turn-activity state frame. */
+    public static final String TURN_STATE = "turn.state";
+
+    /** Active execution state frame. */
+    public static final String EXECUTION_ACTIVE = "execution.active";
 
     // ==================== Phase 7c — HITL approvals ====================
 
@@ -253,7 +288,7 @@ public final class MessageType {
     /**
      * Engine → UI SSE viewers. The ask_user tool's question
      * (execution.input.requested): persists INPUT_REQUEST row + this frame +
-     * message.complete. Carries { conversationId, messageId, sequenceNo,
+     * message.durable. Carries { conversationId, messageId, sequenceNo,
      * payloadJson, expiresAt }.
      */
     public static final String INPUT_REQUEST = "input.request";

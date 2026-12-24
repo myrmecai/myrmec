@@ -24,6 +24,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine._system.security.ConversationAccessEvaluator;
 import ai.myrmec.engine._system.security.JwtTokenProvider;
 import ai.myrmec.engine.conversation.ConversationService;
@@ -50,7 +51,7 @@ import lombok.extern.slf4j.Slf4j;
  * <p>On connect the endpoint replays the newest page of durable history
  * (so a late joiner sees prior turns) and then binds its emitter to the
  * {@link MessageTransport} via {@code bindUserChannel}, draining live
- * {@code message.delta} / {@code message.complete} / {@code task.cancelled}
+ * {@code message.delta} / {@code message.durable} / {@code task.cancelled}
  * / approval frames as they are produced. Client→server actions (send a
  * turn, cancel, regenerate) are discrete REST {@code POST}s on other
  * endpoints — this stream carries no inbound traffic.</p>
@@ -88,6 +89,9 @@ public class ConversationStreamController {
     private final ConversationAccessEvaluator conversationAccess;
     private final MessageContentProjectionService projectionService;
 
+    /** Test seam for replay frames; production delivery always uses the SSE subscriber. */
+    private java.util.function.Consumer<String> replayDeliverySink;
+
     @GetMapping(value = "/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable UUID id,
                              @RequestParam(value = "token", required = false) String token) {
@@ -95,30 +99,22 @@ public class ConversationStreamController {
 
         SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
         SseConversationSubscriber subscriber = new SseConversationSubscriber(emitter);
+        String replayId = UUID.randomUUID().toString();
 
-        // Replay durable history once so a late joiner sees prior turns
-        // before live streaming kicks in, then subscribe to the broker.
-        // Each row goes out as a "history.message" envelope to keep it
-        // distinguishable from live message.delta / message.complete frames.
+        // Replay durable history once so a late joiner sees prior turns before
+        // live streaming kicks in. Lifecycle frames bound the replay; each row
+        // remains a history.message envelope.
+        deliverReplay(subscriber, replayEnvelope(MessageType.HISTORY_REPLAY_START, id, replayId));
         List<ConversationMessage> messages =
                 conversationService.listMessages(id, HISTORY_REPLAY_LIMIT, null);
         for (ConversationMessage msg : messages) {
-            try {
-				subscriber.deliver(objectMapper.writeValueAsString(buildHistoryEnvelope(msg)));
-			} catch (JsonProcessingException e) {
-				throw new IllegalStateException("Failed to serialize history.message envelope", e);
-			}
+            deliverReplay(subscriber, buildHistoryEnvelope(msg));
         }
         // Replay a session.active frame when the conversation already has a
         // live session (re-open of an ACTIVE conversation): no fresh
         // session.opened will arrive, so this is the client's "ready" signal.
-        buildSessionActiveEnvelope(id).ifPresent(env -> {
-            try {
-				subscriber.deliver(objectMapper.writeValueAsString(env));
-			} catch (JsonProcessingException e) {
-				throw new IllegalStateException("Failed to serialize session.active envelope", e);
-			}
-        });
+        buildSessionActiveEnvelope(id).ifPresent(env -> deliverReplay(subscriber, env));
+        deliverReplay(subscriber, replayEnvelope(MessageType.HISTORY_REPLAY_END, id, replayId));
 
         transport.bindUserChannel(id, subscriber);
 
@@ -182,9 +178,31 @@ public class ConversationStreamController {
 
     private Map<String, Object> buildHistoryEnvelope(ConversationMessage msg) {
         Map<String, Object> envelope = new HashMap<>();
-        envelope.put("type", "history.message");
+        envelope.put("type", MessageType.HISTORY_MESSAGE);
         envelope.put("payload", projectionService.toFramePayload(msg));
         return envelope;
+    }
+
+    private Map<String, Object> replayEnvelope(String type, UUID conversationId, String replayId) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("conversationId", conversationId.toString());
+        payload.put("replayId", replayId);
+        Map<String, Object> envelope = new HashMap<>();
+        envelope.put("type", type);
+        envelope.put("payload", payload);
+        return envelope;
+    }
+
+    private void deliverReplay(SseConversationSubscriber subscriber, Map<String, Object> envelope) {
+        try {
+            String json = objectMapper.writeValueAsString(envelope);
+            if (replayDeliverySink != null) {
+                replayDeliverySink.accept(json);
+            }
+            subscriber.deliver(json);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize replay envelope", e);
+        }
     }
 
     /**
@@ -209,7 +227,7 @@ public class ConversationStreamController {
         payload.put("sessionId", session.getId().toString());
         payload.put("at", Instant.now().toString());
         Map<String, Object> envelope = new HashMap<>();
-        envelope.put("type", "session.active");
+        envelope.put("type", MessageType.SESSION_ACTIVE);
         envelope.put("payload", payload);
         return java.util.Optional.of(envelope);
     }

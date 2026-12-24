@@ -228,6 +228,37 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
     }
 
     /**
+     * Fan a UI-safe terminal frame out to the conversation's SSE viewers.
+     * Best effort: an acknowledgement or audit path must never fail because a
+     * viewer notification could not be serialized or delivered.
+     */
+    private void broadcastTerminal(String type, UUID conversationId, long turn,
+                                   String terminalKind, ConversationMessage message) {
+        broadcastTerminal(type, conversationId, turn, terminalKind, message, false);
+    }
+
+    private void broadcastTerminal(String type, UUID conversationId, long turn,
+                                    String terminalKind, ConversationMessage message, boolean active) {
+        try {
+            Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("conversationId", conversationId.toString());
+            payload.put("turnId", Long.toString(turn));
+            payload.put("terminalKind", terminalKind);
+            if (message != null) {
+                payload.put("messageId", message.getId().toString());
+            }
+            if (active) {
+                payload.put("active", true);
+            }
+            String json = objectMapper.writeValueAsString(WebSocketMessage.of(type, payload));
+            transport.sendToUser(UserFrame.raw(conversationId, json));
+        } catch (Exception e) {
+            log.warn("{} terminal fan-out for conversation {} failed: {}",
+                    type, conversationId, e.getMessage());
+        }
+    }
+
+    /**
      * D7 (§22.8): channel loss is FATAL for the bound session — run the
      * engine's EXISTING close path ({@link SessionAllocator#close}) so the
      * slot returns exactly once, durable execution records stay available
@@ -316,6 +347,15 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 			}
 			// No-op: the turn is already marked in-flight at dispatch; the
 			// SDK sends accept fire-and-forget (no ack expected).
+			if (sess.getPendingUserAction() != null) {
+				broadcastTerminal(MessageType.EXECUTION_RESUMED, sess.getRefId(),
+						envelope.getTurn() == null ? 0L : envelope.getTurn().longValue(), "RESUMED", null, true);
+			} else if (sess.getLastTerminalTurn() != null) {
+				broadcastTerminal(MessageType.EXECUTION_RESUMED, sess.getRefId(),
+						envelope.getTurn() == null ? 0L : envelope.getTurn().longValue(), "RESUMED", null, true);
+				broadcastTerminal(MessageType.TURN_STATE, sess.getRefId(),
+						envelope.getTurn() == null ? 0L : envelope.getTurn().longValue(), "ACTIVE", null, true);
+			}
 		} catch (Exception e) {
 			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
 					"execution.accept payload invalid: " + e.getMessage(), false, "EXECUTION", null);
@@ -696,7 +736,6 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 		}
 		try {
 			JsonNode payloadNode = envelope.getPayload();
-			Map<String, Object> payloadMap = objectMapper.convertValue(payloadNode, java.util.LinkedHashMap.class);
 			long turn = envelope.getTurn() != null ? envelope.getTurn().longValue() : 0L;
 
 			Session sess = boundSession(session, envelope);
@@ -732,20 +771,22 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 					ExecutionCompletePayload complete = objectMapper.convertValue(payloadNode,
 							ExecutionCompletePayload.class);
 					executionBridge.onConversationComplete(
-							sess.getId(), conversationId, teamId, agentId, complete);
+							sess.getId(), conversationId, teamId, agentId, turn, complete);
 				}
 				case PAUSED -> {
 					ExecutionPausedPayload paused = objectMapper.convertValue(payloadNode,
 							ExecutionPausedPayload.class);
 					executionBridge.onConversationPaused(conversationId, agentId, paused);
+					broadcastTerminal(MessageType.EXECUTION_PAUSED, conversationId, turn, "PAUSED", null);
 				}
 				case FAILED -> {
 					ExecutionFailedPayload failed = objectMapper.convertValue(payloadNode,
 							ExecutionFailedPayload.class);
-					executionBridge.onConversationFailure(conversationId, teamId, agentId, failed);
+					executionBridge.onConversationFailure(conversationId, teamId, agentId, turn, failed);
 				}
 				case CANCELLED -> {
-					// No transcript row for a cancelled conversation turn.
+					broadcastTerminal(MessageType.EXECUTION_CANCELLED, conversationId, turn, "CANCELLED", null);
+					broadcastTerminal(MessageType.TASK_CANCELLED, conversationId, turn, "TASK_CANCELLED", null);
 				}
 				default -> {
 				}

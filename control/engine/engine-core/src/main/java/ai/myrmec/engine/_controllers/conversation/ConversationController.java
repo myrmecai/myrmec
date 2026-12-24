@@ -287,7 +287,7 @@ public class ConversationController {
                 id, saved, attachments, userId);
         if (result.askAnswered() != null) {
             // The typed text auto-answered the pending ask — viewers' ask
-            // cards collapse on the message.complete frame.
+            // cards collapse on the message.durable frame.
             broadcastInputAnswered(id, result.askAnswered());
         }
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -519,16 +519,16 @@ public class ConversationController {
     }
 
     /**
-     * Broadcast the INPUT_RESPONSE row's arrival as a {@code message.complete}
+     * Broadcast the INPUT_RESPONSE row's arrival as a {@code message.durable}
      * history envelope so live viewers collapse the ask card to its answered
      * line. The request-row mutation (PENDING → APPROVED) rides the same row
      * the controller returns to the answerer; viewers reconcile via the
-     * {@code message.complete} frame.
+     * {@code message.durable} frame.
      */
     private void broadcastInputAnswered(UUID conversationId, ConversationService.InputDecisionResult result) {
         try {
             String json = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE,
+                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE,
                             Map.of(
                                     "conversationId", conversationId.toString(),
                                     "messageId", result.response().getId().toString(),

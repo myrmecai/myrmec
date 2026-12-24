@@ -79,11 +79,17 @@ public class ExecutionBridge {
 
     /**
      * Conversation complete: mirror InboundInferenceHandler.handleConversationComplete.
-     * Secret scan → persist ASSISTANT row → quota recording → enriched message.complete broadcast.
+     * Secret scan → persist ASSISTANT row → quota recording → enriched message.durable broadcast.
      */
     @Transactional
     public void onConversationComplete(UUID sessionId, UUID conversationId, UUID teamId, UUID agentId,
                                        ExecutionCompletePayload payload) {
+        onConversationComplete(sessionId, conversationId, teamId, agentId, 0L, payload);
+    }
+
+    @Transactional
+    public void onConversationComplete(UUID sessionId, UUID conversationId, UUID teamId, UUID agentId,
+                                       long turn, ExecutionCompletePayload payload) {
         if (payload == null || payload.result() == null) {
             return;
         }
@@ -102,14 +108,15 @@ public class ExecutionBridge {
 
         try {
             String mcFrame = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE,
+                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE,
                             projectionService.toFramePayload(saved)));
             transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
             log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
                     conversationId, saved.getSequenceNo());
         } catch (Exception ex) {
-            log.warn("Failed to build message.complete bridge for conv {}: {}", conversationId, ex.getMessage());
+            log.warn("Failed to build message.durable bridge for conv {}: {}", conversationId, ex.getMessage());
         }
+        broadcastTerminal(MessageType.EXECUTION_COMPLETE, conversationId, turn, "COMPLETED", saved);
     }
 
     private ConversationMessage finalizeDescriptorResult(UUID sessionId, UUID conversationId,
@@ -168,7 +175,7 @@ public class ExecutionBridge {
 
     /**
      * Conversation pause: §8.6/§8.7 — append approval request row carrying the
-     * pending action, broadcast approval envelope + bridged message.complete.
+     * pending action, broadcast approval envelope + bridged message.durable.
      * The caller (handler) owns session close.
      */
     @Transactional
@@ -226,12 +233,12 @@ public class ExecutionBridge {
 
         try {
             String mcFrame = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
+                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE, buildHistoryEnvelope(persisted)));
             transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
-            log.info("Bridged execution.paused approval to message.complete for conv {} (seq {})",
+            log.info("Bridged execution.paused approval to message.durable for conv {} (seq {})",
                     conversationId, persisted.getSequenceNo());
         } catch (Exception e) {
-            log.warn("Failed to build message.complete bridge for approval conv {}: {}", conversationId, e.getMessage());
+            log.warn("Failed to build message.durable bridge for approval conv {}: {}", conversationId, e.getMessage());
         }
     }
 
@@ -344,9 +351,9 @@ public class ExecutionBridge {
     /**
      * Conversation execution.event bridge (#22): forward the frame to SSE
      * viewers EXACTLY as the agent emitted it (the client derives activity /
-     * tool / todo display), plus the two durable side-effects the mock also
-     * performs — a TOOL row for {@code TOOL_COMPLETED}, and live context-token
-     * tracking for the main model's {@code MODEL_USAGE}.
+     * tool / todo display), plus live context-token tracking for the main
+     * model's {@code MODEL_USAGE}. Ordinary tool calls are progress and audit
+     * events only; they do not append durable TOOL rows.
      *
      * <p>Best-effort on the broadcast; never rethrows (durability of the event
      * itself is the handler's concern, already acked).</p>
@@ -363,7 +370,6 @@ public class ExecutionBridge {
         String type = payload.eventType();
         Map<String, Object> data = payload.data() == null ? Map.of() : payload.data();
 
-        // 1. Passthrough: forward the exact frame to SSE viewers (type + data).
         try {
             Map<String, Object> frame = new LinkedHashMap<>();
             frame.put("eventType", type);
@@ -378,52 +384,9 @@ public class ExecutionBridge {
                     conversationId, e.getMessage());
         }
 
-        // 2. TOOL_COMPLETED / TOOL_BLOCKED → durable TOOL row + message.complete.
-        if ("TOOL_COMPLETED".equals(type) || "TOOL_BLOCKED".equals(type)) {
-            bridgeToolRow(conversationId, type, data);
-        }
-
-        // 3. MODEL_USAGE (main agent) → live context-token tracking.
+        // MODEL_USAGE (main agent) → live context-token tracking.
         if ("MODEL_USAGE".equals(type)) {
             trackContextTokens(conversationId, data);
-        }
-    }
-
-    /** Persist a TOOL row for a completed (or policy-blocked) tool call and fan it out (#22). */
-    private void bridgeToolRow(UUID conversationId, String eventType, Map<String, Object> data) {
-        try {
-            String toolName = data.get("toolName") instanceof String s ? s : "tool";
-            String callId = data.get("callId") instanceof String s ? s : "";
-            boolean failed = Boolean.TRUE.equals(data.get("error"));
-            String preview = data.get("resultPreview") instanceof String s ? s : "";
-            String command = data.get("command") instanceof String s ? s : null;
-            String decision = data.get("decision") instanceof String s ? s : null;
-            String content = failed ? "Error: " + (preview.isBlank() ? "tool failed" : preview) : preview;
-
-            Map<String, Object> card = new LinkedHashMap<>();
-            card.put("toolName", toolName);
-            if (data.get("durationMs") instanceof Number n) {
-                card.put("durationMs", n.longValue());
-            }
-            card.put("error", failed);
-            if (command != null) {
-                card.put("command", command);
-            }
-            if (decision != null) {
-                card.put("decision", decision);
-            }
-            ConversationMessage row = conversationService.appendToolRow(
-                    conversationId, callId, objectMapper.writeValueAsString(card), content);
-
-            Map<String, Object> mc = buildHistoryEnvelope(row);
-            mc.put("toolCallId", row.getToolCallId());
-            String json = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, mc));
-            transport.sendToUser(UserFrame.raw(conversationId, json));
-            log.info("Bridged {} {} to TOOL row + message.complete for conv {} (seq {})",
-                    eventType, toolName, conversationId, row.getSequenceNo());
-        } catch (Exception e) {
-            log.warn("Failed to bridge {} for conv {}: {}", eventType, conversationId, e.getMessage());
         }
     }
 
@@ -448,7 +411,7 @@ public class ExecutionBridge {
     /**
      * Conversation ask_user interrupt (execution.input.requested): persist the
      * INPUT_REQUEST row (payload verbatim + TTL), then broadcast both
-     * {@code input.request} and a {@code message.complete} history envelope so
+     * {@code input.request} and a {@code message.durable} history envelope so
      * live viewers render the card immediately. Mirrors the approval read-half
      * and the mock. An ask is OPTIONAL — nothing gates on it.
      *
@@ -511,13 +474,13 @@ public class ExecutionBridge {
             log.warn("input.request broadcast failed for conv {}: {}", conversationId, e.getMessage());
         }
 
-        // message.complete bridge (durable row for history replay).
+        // message.durable bridge (durable row for history replay).
         try {
             String mcFrame = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
+                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE, buildHistoryEnvelope(persisted)));
             transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
         } catch (Exception e) {
-            log.warn("input.request message.complete bridge failed for conv {}: {}",
+            log.warn("input.request message.durable bridge failed for conv {}: {}",
                     conversationId, e.getMessage());
         }
         log.info("Persisted INPUT_REQUEST {} for conv {} (execution {})",
@@ -747,7 +710,7 @@ public class ExecutionBridge {
                     actionLabel, conversationId, sessionId);
 
             // §8.7: broadcast the approval.request envelope + bridged
-            // message.complete so live SSE viewers render the ApprovalCard
+            // message.durable so live SSE viewers render the ApprovalCard
             // immediately (mirrors the mock and onConversationPaused). The
             // SDK omits approvalRequestId, so clientRequestId is omitted too.
             try {
@@ -768,10 +731,10 @@ public class ExecutionBridge {
             }
             try {
                 String mcFrame = objectMapper.writeValueAsString(
-                        WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
+                        WebSocketMessage.of(MessageType.MESSAGE_DURABLE, buildHistoryEnvelope(persisted)));
                 transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
             } catch (Exception e) {
-                log.warn("Failed to build message.complete bridge for approval conv {}: {}",
+                log.warn("Failed to build message.durable bridge for approval conv {}: {}",
                         conversationId, e.getMessage());
             }
             return persisted;
@@ -902,11 +865,16 @@ public class ExecutionBridge {
     /**
      * Conversation failure surface (#136, §14): a failed turn must be visible
      * in the transcript, not a silent stall. Mirrors {@link #onConversationComplete}:
-     * persist a SYSTEM error row → broadcast an enriched {@code message.complete}-
+     * persist a SYSTEM error row → broadcast an enriched {@code message.durable}-
      * shaped envelope (NOT the raw host frame).
      */
     public void onConversationFailure(UUID conversationId, UUID teamId, UUID agentId,
                                       ExecutionFailedPayload payload) {
+        onConversationFailure(conversationId, teamId, agentId, 0L, payload);
+    }
+
+    public void onConversationFailure(UUID conversationId, UUID teamId, UUID agentId,
+                                      long turn, ExecutionFailedPayload payload) {
         if (conversationId == null) {
             return;
         }
@@ -946,14 +914,34 @@ public class ExecutionBridge {
 
         try {
             String mcFrame = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_COMPLETE, buildHistoryEnvelope(persisted)));
+                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE, buildHistoryEnvelope(persisted)));
             transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
-            log.info("Bridged execution.failed to SYSTEM row + message.complete for conv {} (seq {})",
+            log.info("Bridged execution.failed to SYSTEM row + message.durable for conv {} (seq {})",
                     conversationId, persisted.getSequenceNo());
         } catch (Exception ex) {
-            log.warn("Failed to build message.complete bridge for conv {}: {}", conversationId, ex.getMessage());
+            log.warn("Failed to build message.durable bridge for conv {}: {}", conversationId, ex.getMessage());
         }
+        broadcastTerminal(MessageType.EXECUTION_FAILED, conversationId, turn, "FAILED", persisted);
         log.debug("Conversation failure surface (teamId={}, agentId={})", teamId, agentId);
+    }
+
+    private void broadcastTerminal(String type, UUID conversationId, long turn,
+                                   String terminalKind, ConversationMessage message) {
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("conversationId", conversationId.toString());
+            payload.put("turnId", Long.toString(turn));
+            payload.put("terminalKind", terminalKind);
+            if (message != null) {
+                payload.put("messageId", message.getId().toString());
+                payload.put("message", projectionService.toFramePayload(message));
+            }
+            String json = objectMapper.writeValueAsString(WebSocketMessage.of(type, payload));
+            transport.sendToUser(UserFrame.raw(conversationId, json));
+        } catch (Exception e) {
+            log.warn("Failed to broadcast terminal frame {} for conv {}: {}",
+                    type, conversationId, e.getMessage());
+        }
     }
 
     private Long longTokenCount(Long value) {

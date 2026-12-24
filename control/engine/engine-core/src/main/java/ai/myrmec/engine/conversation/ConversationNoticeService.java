@@ -1,5 +1,6 @@
 package ai.myrmec.engine.conversation;
 
+import ai.myrmec.engine._protocol.MessageType;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessage;
 import ai.myrmec.engine.harness.runtime.messages.ConversationMessageRepository;
 import ai.myrmec.engine.spi.transport.MessageTransport;
@@ -84,9 +85,8 @@ public class ConversationNoticeService {
     }
 
     /**
-     * Fan the persisted notice out to live viewers as a {@code history.message}
-     * frame — the same envelope the user-WS handshake replays — so the existing
-     * UI message-merge path renders it immediately with no client change.
+     * Fan the persisted notice out to live viewers as a {@code message.durable}
+     * frame so the existing UI message-merge path renders it immediately.
      */
     private void broadcast(ConversationMessage notice) {
         try {
@@ -101,7 +101,7 @@ public class ConversationNoticeService {
             }
 
             Map<String, Object> envelope = new HashMap<>();
-            envelope.put("type", "history.message");
+            envelope.put("type", MessageType.MESSAGE_DURABLE);
             envelope.put("payload", payload);
 
             transport.sendToUser(UserFrame.raw(
