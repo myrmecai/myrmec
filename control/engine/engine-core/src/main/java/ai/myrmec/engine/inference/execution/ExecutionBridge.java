@@ -90,31 +90,28 @@ public class ExecutionBridge {
     @Transactional
     public void onConversationComplete(UUID sessionId, UUID conversationId, UUID teamId, UUID agentId,
                                        long turn, ExecutionCompletePayload payload) {
-        if (payload == null || payload.result() == null) {
-            return;
+        ConversationMessage saved = null;
+        if (payload != null && payload.result() != null) {
+            saved = payload.result().isDescriptor()
+                    ? finalizeDescriptorResult(sessionId, conversationId, payload)
+                    : persistInlineResult(conversationId, agentId, payload);
         }
-        ConversationMessage saved = payload.result().isDescriptor()
-                ? finalizeDescriptorResult(sessionId, conversationId, payload)
-                : persistInlineResult(conversationId, agentId, payload);
-        if (saved == null) {
-            return;
-        }
-
-        Long totalTokens = payload.usage() == null ? null
-                : longTokenCount(payload.usage().outputTokens()) + longTokenCount(payload.usage().inputTokens());
-        if (totalTokens != null && totalTokens > 0) {
-            recordTokenConsumption(conversationId, teamId, totalTokens);
-        }
-
-        try {
-            String mcFrame = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE,
-                            projectionService.toFramePayload(saved)));
-            transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
-            log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
-                    conversationId, saved.getSequenceNo());
-        } catch (Exception ex) {
-            log.warn("Failed to build message.durable bridge for conv {}: {}", conversationId, ex.getMessage());
+        if (saved != null) {
+            Long totalTokens = payload.usage() == null ? null
+                    : longTokenCount(payload.usage().outputTokens()) + longTokenCount(payload.usage().inputTokens());
+            if (totalTokens != null && totalTokens > 0) {
+                recordTokenConsumption(conversationId, teamId, totalTokens);
+            }
+            try {
+                String mcFrame = objectMapper.writeValueAsString(
+                        WebSocketMessage.of(MessageType.MESSAGE_DURABLE,
+                                projectionService.toFramePayload(saved)));
+                transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
+                log.info("Bridged execution.complete to SSE viewers for conv {} (seq {})",
+                        conversationId, saved.getSequenceNo());
+            } catch (Exception ex) {
+                log.warn("Failed to build message.durable bridge for conv {}: {}", conversationId, ex.getMessage());
+            }
         }
         broadcastTerminal(MessageType.EXECUTION_COMPLETE, conversationId, turn, "COMPLETED", saved);
     }
@@ -152,7 +149,14 @@ public class ExecutionBridge {
         if (text == null || text.isBlank()) {
             return null;
         }
-        SecretLeakService.Result scan = secretLeakService.inspectOutbound(text, conversationId, null);
+        SecretLeakService.Result scan;
+        try {
+            scan = secretLeakService.inspectOutbound(text, conversationId, null);
+        } catch (Exception e) {
+            log.warn("Secret scan failed for conv {}: {} — discarding durable result",
+                    conversationId, e.getMessage());
+            return null;
+        }
         if (scan.isBlocked()) {
             log.warn("BLOCKED execution.complete (conversation {}) — secret leak detected", conversationId);
             return null;
@@ -904,20 +908,16 @@ public class ExecutionBridge {
             payloadJson = null;
         }
 
-        ConversationMessage persisted;
+        ConversationMessage persisted = null;
         try {
             persisted = conversationService.appendSystemNotice(conversationId, content, payloadJson);
-        } catch (Exception e) {
-            log.error("Failed to persist failure notice for conv {}: {}", conversationId, e.getMessage(), e);
-            return;
-        }
-
-        try {
-            String mcFrame = objectMapper.writeValueAsString(
-                    WebSocketMessage.of(MessageType.MESSAGE_DURABLE, buildHistoryEnvelope(persisted)));
-            transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
-            log.info("Bridged execution.failed to SYSTEM row + message.durable for conv {} (seq {})",
-                    conversationId, persisted.getSequenceNo());
+            if (persisted != null) {
+                String mcFrame = objectMapper.writeValueAsString(
+                        WebSocketMessage.of(MessageType.MESSAGE_DURABLE, buildHistoryEnvelope(persisted)));
+                transport.sendToUser(UserFrame.raw(conversationId, mcFrame));
+                log.info("Bridged execution.failed to SYSTEM row + message.durable for conv {} (seq {})",
+                        conversationId, persisted.getSequenceNo());
+            }
         } catch (Exception ex) {
             log.warn("Failed to build message.durable bridge for conv {}: {}", conversationId, ex.getMessage());
         }
@@ -927,14 +927,26 @@ public class ExecutionBridge {
 
     private void broadcastTerminal(String type, UUID conversationId, long turn,
                                    String terminalKind, ConversationMessage message) {
+        if (conversationId == null) {
+            return;
+        }
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("conversationId", conversationId.toString());
             payload.put("turnId", Long.toString(turn));
             payload.put("terminalKind", terminalKind);
-            if (message != null) {
-                payload.put("messageId", message.getId().toString());
-                payload.put("message", projectionService.toFramePayload(message));
+            Map<String, Object> projectedMessage = null;
+            if (message != null && message.getId() != null) {
+                try {
+                    projectedMessage = projectionService.toFramePayload(message);
+                } catch (Exception e) {
+                    log.warn("Failed to project terminal message for conv {}: {}",
+                            conversationId, e.getMessage());
+                }
+                if (projectedMessage != null) {
+                    payload.put("messageId", message.getId().toString());
+                    payload.put("message", projectedMessage);
+                }
             }
             String json = objectMapper.writeValueAsString(WebSocketMessage.of(type, payload));
             transport.sendToUser(UserFrame.raw(conversationId, json));

@@ -3,6 +3,7 @@
 package ai.myrmec.engine.inference.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -139,7 +140,12 @@ class ExecutionBridgeLargeResultTest {
         bridge.onConversationComplete(sessionId, conversationId, teamId, null, payload);
 
         verify(conversations).finalizePendingAssistantMessage(messageId, sessionId, "model-1", 8);
-        verify(transport, never()).sendToUser(any(UserFrame.class));
+        ArgumentCaptor<UserFrame<String>> frame = ArgumentCaptor.forClass(UserFrame.class);
+        verify(transport).sendToUser(frame.capture());
+        String terminal = ((ai.myrmec.engine.spi.transport.FramePayload.Raw) frame.getValue().payload()).serialized();
+        assertTrue(terminal.contains("\"type\":\"" + MessageType.EXECUTION_COMPLETE + "\""));
+        assertTrue(terminal.contains("\"terminalKind\":\"COMPLETED\""));
+        assertFalse(terminal.contains(messageId.toString()));
         verify(quota, never()).recordConsumption(any(), any(), any(), Mockito.anyLong());
     }
 

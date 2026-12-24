@@ -13,6 +13,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import ai.myrmec.engine._protocol.HostProtocol;
 import ai.myrmec.engine._protocol.HostProtocolEnvelope;
+import ai.myrmec.engine._protocol.MessageType;
+import ai.myrmec.engine._protocol.WebSocketMessage;
 import ai.myrmec.engine._protocol.payload.ExecutionCancelPayload;
 import ai.myrmec.engine._protocol.payload.ExecutionPolicyUpdatePayload;
 import ai.myrmec.engine._protocol.payload.ExecutionStartPayload;
@@ -24,6 +26,7 @@ import ai.myrmec.engine.harness.runtime.session.SessionRepository;
 import ai.myrmec.engine.inference.execution.SessionPolicyService;
 import ai.myrmec.engine.spi.transport.AgentFrame;
 import ai.myrmec.engine.spi.transport.MessageTransport;
+import ai.myrmec.engine.spi.transport.UserFrame;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -47,6 +50,7 @@ public class ExecutionCommandSender {
 
     /** sessionId → the serialized execution.start frame awaiting channel bind. */
     private final Map<UUID, String> pendingStarts = new ConcurrentHashMap<>();
+    private final java.util.Set<UUID> pendingResumeStarts = ConcurrentHashMap.newKeySet();
 
     /** §8.1: send execution.start for a conversation turn. */
     public boolean startConversation(SessionExecution execution, Session session,
@@ -76,6 +80,8 @@ public class ExecutionCommandSender {
      * bind (the agent SDK never receives execution.* on the control socket).
      */
     private boolean sendExecutionStart(SessionExecution execution, Session session, Object payload) {
+        boolean queuedResume = payload instanceof ExecutionStartPayload start && start.resume() != null
+                || session.getPendingUserAction() != null || session.getPendingMessageId() != null;
         HostProtocolEnvelope envelope = HostProtocolEnvelope.reply(HostProtocol.EXECUTION_START, null, payload, objectMapper);
         envelope.setExecutionId(execution.getId());
         envelope.setSessionId(session.getId());
@@ -86,7 +92,12 @@ public class ExecutionCommandSender {
             if (!sent) {
                 // Channel not bound yet — queue for the bind flush.
                 pendingStarts.put(session.getId(), json);
+                if (queuedResume) {
+                    pendingResumeStarts.add(session.getId());
+                }
                 log.debug("Queued execution.start for session {} (channel not bound yet)", session.getId());
+            } else {
+                publishActiveTurn(session, queuedResume, Long.valueOf(execution.getSequenceNo()));
             }
             return sent;
         } catch (Exception e) {
@@ -107,11 +118,42 @@ public class ExecutionCommandSender {
             // caller surfaces to the sender — the conversation path never
             // parks a start. (The execution-keyed variant above keeps its
             // bind-flush queue for the legacy workflow path.)
-            return transport.sendToAgent(AgentFrame.raw(sessionId, json));
+            boolean sent = transport.sendToAgent(AgentFrame.raw(sessionId, json));
+            if (sent) {
+                boolean resumed = payload.resume() != null
+                        || session.getPendingUserAction() != null
+                        || session.getPendingMessageId() != null;
+                publishActiveTurn(session, resumed, payload.turn());
+            }
+            return sent;
         } catch (Exception e) {
             return false;
         }
     }
+
+    /** Publish the authoritative active-turn identity for UI stale-frame guards. */
+    private void publishActiveTurn(Session session, boolean resumed, Long turn) {
+        if (!"CONVERSATION".equals(session.getServiceType())
+                || session.getRefId() == null || turn == null) {
+            return;
+        }
+        try {
+            String type = resumed ? MessageType.EXECUTION_RESUMED : MessageType.TURN_STATE;
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("conversationId", session.getRefId().toString());
+            body.put("turnId", Long.toString(turn));
+            body.put("active", true);
+            if (MessageType.EXECUTION_RESUMED.equals(type)) {
+                body.put("terminalKind", "RESUMED");
+            }
+            String json = objectMapper.writeValueAsString(WebSocketMessage.of(type, body));
+            transport.sendToUser(UserFrame.raw(session.getRefId(), json));
+        } catch (Exception e) {
+            log.warn("Failed to publish active turn {} for conversation {}: {}",
+                    turn, session.getRefId(), e.getMessage());
+        }
+    }
+
     /** Flush a queued execution.start once the session's channel binds. */
     public void flushPendingStart(UUID sessionId) {
         String json = pendingStarts.remove(sessionId);
@@ -127,13 +169,28 @@ public class ExecutionCommandSender {
             // Still unbound (shouldn't happen on a bind flush) — re-queue.
             pendingStarts.put(sessionId, json);
         } else {
+            boolean resumed = pendingResumeStarts.remove(sessionId);
+            long turn = turnOf(json);
+            if (turn >= 0) {
+                publishActiveTurn(session, resumed, turn);
+            }
             log.debug("Flushed queued execution.start for session {}", sessionId);
+        }
+    }
+
+    private long turnOf(String json) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(json).path("turn");
+            return node.isNumber() ? node.asLong() : -1L;
+        } catch (Exception e) {
+            return -1L;
         }
     }
 
     /** Drop any queued start for a session (reject / close). */
     public void discardPendingStart(UUID sessionId) {
         pendingStarts.remove(sessionId);
+        pendingResumeStarts.remove(sessionId);
     }
 
     /** §8.8: request cancellation. */

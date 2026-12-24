@@ -70,7 +70,8 @@ class ConversationStreamControllerReplayTest {
                 jwtTokenProvider,
                 users,
                 access,
-                new MessageContentProjectionService(65536, 1024));
+                new MessageContentProjectionService(65536, 1024),
+                mock(ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository.class));
         List<String> delivered = new ArrayList<>();
         java.lang.reflect.Field sinkField = ConversationStreamController.class.getDeclaredField("replayDeliverySink");
         sinkField.setAccessible(true);

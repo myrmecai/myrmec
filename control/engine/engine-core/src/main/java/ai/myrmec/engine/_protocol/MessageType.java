@@ -23,16 +23,15 @@ public final class MessageType {
      * message lands and the engine wants the agent to produce one
      * assistant turn. Carries the full conversation context (system
      * prompt, pinned facts, sliding window, model handle) so the agent
-     * can run an LLM call and stream the result back as
-     * {@link #MESSAGE_DELTA} + {@link #MESSAGE_DURABLE}.
+     * can run an LLM call and stream its result back as deltas. The engine
+     * separately persists and projects durable rows to UI viewers.
      */
     public static final String CONVERSATION_TURN_ASSIGN = "conversation.turn.assign";
 
     /**
-     * Engine → Agent (conversation socket). Cancel the in-flight assistant
-     * turn for a conversation. The bound worker breaks out of its streaming /
-     * tool loop and acknowledges with {@link #TASK_CANCELLED}, carrying any
-     * partial text it had already generated.
+     * Engine → Agent (conversation socket). Request cancellation of the
+     * in-flight assistant turn. The host terminal path emits the UI cleanup
+     * frame; {@link #TASK_CANCELLED} is the legacy task-level acknowledgement.
      */
     public static final String CONVERSATION_TURN_CANCEL = "conversation.turn.cancel";
 
@@ -91,22 +90,23 @@ public final class MessageType {
     /**
      * Streamed assistant token delta during a CONVERSATIONAL turn. The agent
      * emits zero-or-more of these between a USER message landing and the
-     * final {@link #MESSAGE_DURABLE}. Engine fans them out to every WS
-     * viewer (Phase 6c broker).
+     * host's terminal result. Engine fans them out to UI viewers;
+     * {@link #MESSAGE_DURABLE} is an engine-produced durable-row frame.
      */
     public static final String MESSAGE_DELTA = "message.delta";
 
     /**
-     * Agent → Engine execution event (§8.4), forwarded to UI SSE viewers as-is
-     * (the client derives activity / tool / todo display from {@code eventType}
-     * + {@code data}). Carries { eventType, occurredAt, data }.
+     * Agent → Engine execution event (§8.4). The engine ingests audit events
+     * and forwards progress to UI SSE viewers; ordinary tool events do not
+     * append TOOL rows to the durable conversation timeline.
      */
     public static final String EXECUTION_EVENT = "execution.event";
 
     /**
-     * A persisted conversation row projected to live viewers. This is a
-     * non-terminal durable-row frame; the matching terminal frame closes the
-     * turn's progress state.
+     * Engine → UI. A persisted conversation row projected to live viewers.
+     * This is distinct from the legacy Agent → Engine
+     * {@code MessageCompletePayload}: it is a non-terminal durable-row frame,
+     * and the matching terminal frame closes the turn's progress state.
      */
     public static final String MESSAGE_DURABLE = "message.durable";
 

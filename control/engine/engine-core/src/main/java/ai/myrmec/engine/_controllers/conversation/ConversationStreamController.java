@@ -88,6 +88,7 @@ public class ConversationStreamController {
     private final UserRepository userRepository;
     private final ConversationAccessEvaluator conversationAccess;
     private final MessageContentProjectionService projectionService;
+    private final ai.myrmec.engine.harness.runtime.execution.SessionExecutionRepository executionRepository;
 
     /** Test seam for replay frames; production delivery always uses the SSE subscriber. */
     private java.util.function.Consumer<String> replayDeliverySink;
@@ -114,6 +115,7 @@ public class ConversationStreamController {
         // live session (re-open of an ACTIVE conversation): no fresh
         // session.opened will arrive, so this is the client's "ready" signal.
         buildSessionActiveEnvelope(id).ifPresent(env -> deliverReplay(subscriber, env));
+        buildActiveTurnEnvelope(id).ifPresent(env -> deliverReplay(subscriber, env));
         deliverReplay(subscriber, replayEnvelope(MessageType.HISTORY_REPLAY_END, id, replayId));
 
         transport.bindUserChannel(id, subscriber);
@@ -203,6 +205,32 @@ public class ConversationStreamController {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize replay envelope", e);
         }
+    }
+
+    /** Replay the active turn identity so late joiners can ignore stale terminals. */
+    private java.util.Optional<Map<String, Object>> buildActiveTurnEnvelope(UUID conversationId) {
+        ai.myrmec.engine.harness.runtime.session.Session session =
+                sessionContextAssembler.findActiveSession(conversationId, "CONVERSATION");
+        if (session == null || session.getInFlightCount() <= 0) {
+            return java.util.Optional.empty();
+        }
+        Integer turn = executionRepository.findBySessionIdOrderBySequenceNoDesc(session.getId())
+                .stream()
+                .map(ai.myrmec.engine.harness.runtime.execution.SessionExecution::getSequenceNo)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+        if (turn == null) {
+            return java.util.Optional.empty();
+        }
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("conversationId", conversationId.toString());
+        payload.put("turnId", Long.toString(turn));
+        payload.put("active", true);
+        Map<String, Object> envelope = new HashMap<>();
+        envelope.put("type", MessageType.TURN_STATE);
+        envelope.put("payload", payload);
+        return java.util.Optional.of(envelope);
     }
 
     /**

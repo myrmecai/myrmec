@@ -5,7 +5,9 @@ package ai.myrmec.engine._controllers.runtime.websocket;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -92,6 +94,8 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 
 	/** Terminal states for conversation turns (§8.5/8.6/8.8). */
 	private enum TerminalState { COMPLETED, FAILED, PAUSED, CANCELLED }
+
+	private final Map<UUID, Set<Integer>> acceptedTurns = new ConcurrentHashMap<>();
 
     @Override
     protected void handleTextMessage(WebSocketSession socket, TextMessage message) {
@@ -345,17 +349,11 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 						"session does not belong to this connection", false, "EXECUTION", null);
 				return;
 			}
-			// No-op: the turn is already marked in-flight at dispatch; the
-			// SDK sends accept fire-and-forget (no ack expected).
-			if (sess.getPendingUserAction() != null) {
-				broadcastTerminal(MessageType.EXECUTION_RESUMED, sess.getRefId(),
-						envelope.getTurn() == null ? 0L : envelope.getTurn().longValue(), "RESUMED", null, true);
-			} else if (sess.getLastTerminalTurn() != null) {
-				broadcastTerminal(MessageType.EXECUTION_RESUMED, sess.getRefId(),
-						envelope.getTurn() == null ? 0L : envelope.getTurn().longValue(), "RESUMED", null, true);
-				broadcastTerminal(MessageType.TURN_STATE, sess.getRefId(),
-						envelope.getTurn() == null ? 0L : envelope.getTurn().longValue(), "ACTIVE", null, true);
-			}
+			// No-op: active identity is published at the authoritative
+			// execution.start mint/dispatch point. A duplicate accept must not
+			// re-emit lifecycle UI frames.
+			acceptedTurns.computeIfAbsent(sess.getId(), id -> ConcurrentHashMap.newKeySet())
+					.add(envelope.getTurn() == null ? 0 : envelope.getTurn());
 		} catch (Exception e) {
 			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
 					"execution.accept payload invalid: " + e.getMessage(), false, "EXECUTION", null);
@@ -564,8 +562,8 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 			boolean ephemeral = ExecutionEventDurability.isEphemeral(payload.eventType());
 			if (!ephemeral) {
 				conversationEventIngestionService.ingest(sess, payload);
-				// #22: forward the frame to SSE viewers (passthrough) and
-				// persist TOOL rows / track context tokens, mirroring the mock.
+				// Forward the frame to SSE viewers as progress and track
+				// context tokens. Ordinary tool events are never TOOL rows.
 				executionBridge.onConversationEvent(sess.getId(), payload);
 				acknowledge(session, envelope.getMessageId(), sess.getId(), sequence);
 				return;
@@ -784,10 +782,8 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 							ExecutionFailedPayload.class);
 					executionBridge.onConversationFailure(conversationId, teamId, agentId, turn, failed);
 				}
-				case CANCELLED -> {
-					broadcastTerminal(MessageType.EXECUTION_CANCELLED, conversationId, turn, "CANCELLED", null);
-					broadcastTerminal(MessageType.TASK_CANCELLED, conversationId, turn, "TASK_CANCELLED", null);
-				}
+				case CANCELLED -> broadcastTerminal(
+						MessageType.EXECUTION_CANCELLED, conversationId, turn, "CANCELLED", null);
 				default -> {
 				}
 			}
@@ -796,6 +792,13 @@ public class AgentChannelWebSocketHandler extends AbstractChannel {
 			// expiry window measures true idleness. The session stays ACTIVE
 			// (PAUSED included — the lease owns closure).
 			sessionAllocator.touchIdleLease(sess.getId());
+			Set<Integer> turns = acceptedTurns.get(sess.getId());
+			if (turns != null) {
+				turns.remove(envelope.getTurn() == null ? 0 : envelope.getTurn());
+				if (turns.isEmpty()) {
+					acceptedTurns.remove(sess.getId());
+				}
+			}
 		} catch (Exception e) {
 			sendError(session, envelope.getMessageId(), HostProtocol.INVALID_MESSAGE,
 					"execution.terminal payload invalid: " + e.getMessage(), false, "EXECUTION", null);
