@@ -100,7 +100,7 @@ public class UserMessageDispatcher {
     /**
      * The dispatch outcome the controller broadcasts: the resolved ask
      * when the message auto-answered a pending INPUT (viewers' ask cards
-     * collapse on the message.complete frame), null for every other arm.
+     * collapse on the message.durable frame), null for every other arm.
      */
     public record DispatchResult(ConversationService.InputDecisionResult askAnswered) {
         public static DispatchResult none() {

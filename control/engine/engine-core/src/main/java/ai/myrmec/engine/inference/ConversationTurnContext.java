@@ -40,7 +40,7 @@ public class ConversationTurnContext {
     /**
      * Pre-allocated sequence_no for the assistant message the agent is
      * about to stream. The agent MUST echo this back on every
-     * {@code message.delta} and on the final {@code message.complete}
+     * {@code message.delta} and on the final durable {@code message.durable}
      * so viewers can stitch the streamed turn to the eventually
      * persisted row.
      */

@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Per-replica record of the summarisation turns currently in flight (#8).
  *
  * <p>A summary turn is dispatched over the very same conversation-socket path
- * as a normal chat turn, so its eventual {@code message.complete} is
+ * as a normal chat turn, so its eventual {@code message.durable} row is
  * indistinguishable on the wire from an assistant reply. The dispatcher marks
  * the conversation here at summarise-dispatch time with the coverage the
  * summary will fold; the inbound completion handler consumes the mark to route
