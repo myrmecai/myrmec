@@ -587,7 +587,7 @@ function ConversationView({ conversation }: { conversation: Conversation }) {
           next.set(seq, { ...existing, content: existing.content + chunk })
           return next
         })
-      } else if (f.type === 'message.complete') {
+      } else if (f.type === 'message.durable' || f.type === 'message.complete') {
         // The engine now broadcasts an enriched history.message-shaped
         // envelope carrying the full persisted row (id, role, createdAt,
         // modelCode, etc.). Insert it directly into the cached list —
@@ -597,7 +597,7 @@ function ConversationView({ conversation }: { conversation: Conversation }) {
         // To revert to the old behaviour: replace this block with
         //   setStreaming(prev => { ... mark complete ... })
         //   queryClient.invalidateQueries(['conversation-messages', id])
-        console.log('[SSE] message.complete', { role: p.role, messageId: p.messageId, seq: p.sequenceNo })
+        console.log('[SSE] message.durable', { role: p.role, messageId: p.messageId, seq: p.sequenceNo })
         const seq = Number(p.sequenceNo ?? 0)
         queryClient.setQueryData<ConversationMessage[]>(
           ['conversation-messages', conversation.id],
